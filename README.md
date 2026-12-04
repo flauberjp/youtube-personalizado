@@ -70,6 +70,9 @@ cai. Corrigido:
 
 > Documento completo de manutenção (projeto, passos, onde mexer):
 > [`documentos/configuracao-google-cloud.md`](documentos/configuracao-google-cloud.md)
+>
+> Publicação do app (liberar o login para qualquer pessoa):
+> [`documentos/publicacao-do-aplicativo.md`](documentos/publicacao-do-aplicativo.md)
 
 O Google Takeout não funcionou bem para trazer as inscrições (as
 exportações vieram sem o `subscriptions.csv`), então a aba **Importar**
