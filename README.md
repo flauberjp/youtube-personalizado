@@ -115,7 +115,7 @@ gratuitos, ~10 min, na conta do usuário):
    URI de redirecionamento (o app usa o fluxo por token do Google
    Identity Services, sem segredo). Copie o **ID do cliente** gerado.
 5. Em `index.html`, cole o ID em `GOOGLE_CLIENT_ID` e publique de novo
-   (service worker com cache `yt-personalizado-v8`).
+   (service worker com cache `yt-personalizado-v9`).
 
 ### Como testar (depois do client ID)
 
