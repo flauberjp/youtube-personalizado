@@ -68,6 +68,9 @@ cai. Corrigido:
 
 ## Login com Google e importação de inscrições (2026-12-04)
 
+> Documento completo de manutenção (projeto, passos, onde mexer):
+> [`documentos/configuracao-google-cloud.md`](documentos/configuracao-google-cloud.md)
+
 O Google Takeout não funcionou bem para trazer as inscrições (as
 exportações vieram sem o `subscriptions.csv`), então a aba **Importar**
 foi removida e substituída por login direto: na aba **Canais**, seção
