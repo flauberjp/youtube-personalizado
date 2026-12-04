@@ -87,7 +87,7 @@
   <div id="versionBadge" aria-label="Versão do aplicativo">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
       <polygon points="0,0 34,0 34,34" fill="#dc2626" fill-opacity="0.85" />
-      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V6</text>
+      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V7</text>
     </svg>
   </div>
 
@@ -389,6 +389,13 @@
   <!-- Toast Notification -->
   <div id="toastNotification" class="fixed top-20 right-4 z-50 hidden bg-zinc-900 border border-zinc-700 text-zinc-100 text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl"></div>
 
+  <!-- Aviso de nova versão do app (mostrado quando o service worker
+       encontra uma versão mais nova; o botão aplica a atualização). -->
+  <div id="updateBanner" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 hidden items-center gap-3 bg-zinc-900 border border-zinc-700 text-zinc-100 text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl">
+    <span>Nova versão disponível</span>
+    <button id="updateNowBtn" type="button" class="ml-auto shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Atualizar agora</button>
+  </div>
+
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api" referrerpolicy="strict-origin-when-cross-origin"></script>
 
@@ -396,7 +403,7 @@
     // Versão do app — fonte única da verdade: o selo do canto superior
     // direito ("V" + APP_VERSION) e o cache do service worker (sw.js)
     // devem ser mudados juntos a cada publicação.
-    const APP_VERSION = "6";
+    const APP_VERSION = "7";
 
     // =========================================================================
     // 1. DEFAULT 21 CHANNELS
@@ -498,10 +505,88 @@
       }, 30 * 60 * 1000);
     });
 
-    function registerServiceWorker() {
-      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+    /* Atualização do app instalado: o navegador só procura um service
+       worker novo quando o app é (re)aberto, e a página já carregada
+       continua rodando o JS antigo até recarregar — por isso, sem
+       aviso, a versão nova parecia nunca chegar. Agora o app:
+       (a) detecta o worker novo e mostra o aviso "Nova versão
+       disponível" com o botão "Atualizar agora";
+       (b) recarrega uma única vez quando o worker novo assume o
+       controle; (c) procura atualização toda vez que o app volta
+       para o primeiro plano, sem precisar fechar e reabrir.
+       Nota: o sw.js também chama skipWaiting() na instalação, então
+       o worker novo pode assumir sozinho — nesse caso o
+       controllerchange abaixo recarrega a página automaticamente.
+       O guarda hadController evita recarregar na primeira instalação
+       (quando ainda não havia nenhum controlador). */
+    let swRegistration = null;
+    let swReloading = false;
+    let updateRequested = false;
+    let hadControllerAtLoad = false;
+
+    function showUpdateBanner() {
+      const banner = document.getElementById('updateBanner');
+      if (!banner) return;
+      banner.classList.remove('hidden');
+      banner.classList.add('flex');
+    }
+
+    function applyAppUpdate() {
+      updateRequested = true;
+      const waiting = swRegistration && swRegistration.waiting;
+      if (waiting) {
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+        // Segurança: se o worker novo não assumir em 2 s, recarrega
+        // mesmo assim (o guarda swReloading impede recarregar 2 vezes).
+        setTimeout(() => {
+          if (!swReloading) { swReloading = true; window.location.reload(); }
+        }, 2000);
+      } else {
+        // O worker novo já assumiu (skipWaiting na instalação) — só
+        // falta recarregar a página para rodar o JS novo.
+        if (!swReloading) { swReloading = true; window.location.reload(); }
       }
+    }
+
+    function checkForAppUpdate() {
+      if (swRegistration) swRegistration.update().catch(() => {});
+    }
+
+    function registerServiceWorker() {
+      if (!('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost')) return;
+      hadControllerAtLoad = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        swRegistration = reg;
+        // Um worker novo pode já estar esperando (instalado enquanto o
+        // app estava fechado): oferece a atualização de imediato.
+        if (reg.waiting) showUpdateBanner();
+        reg.addEventListener('updatefound', () => {
+          const newWorker = reg.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              showUpdateBanner();
+            }
+          });
+        });
+      }).catch(() => {});
+      // O worker novo assumiu o controle: recarrega uma única vez
+      // para rodar o JS novo (só quando já havia um controlador
+      // antigo, ou quando o usuário tocou em "Atualizar agora").
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloading) return;
+        if (!hadControllerAtLoad && !updateRequested) return;
+        swReloading = true;
+        window.location.reload();
+      });
+      // App voltou para o primeiro plano (Android apenas "retomou" o
+      // app do fundo): procura atualização sem precisar relançar.
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkForAppUpdate();
+      });
+      window.addEventListener('focus', checkForAppUpdate);
+      const updateBtn = document.getElementById('updateNowBtn');
+      if (updateBtn) updateBtn.addEventListener('click', applyAppUpdate);
     }
 
     /* PWA: instalação — mesmo padrão do Alongamento a Cada Hora.

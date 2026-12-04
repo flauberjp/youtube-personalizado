@@ -138,9 +138,21 @@ sem sumir por completo, e o estado fica salvo no navegador. Quando o
 app já está instalado, a caixa some sozinha.
 
 No canto superior direito da tela há um selo triangular vermelho com a
-versão do app (por exemplo, **V6**), sempre visível acima de tudo, sem
+versão do app (por exemplo, **V7**), sempre visível acima de tudo, sem
 bloquear nenhum toque — ele serve só para confirmar qual versão está
 rodando no telefone.
+
+## Atualização do app instalado
+
+Não precisa reinstalar nada para receber uma versão nova: o app procura
+atualização sozinho ao abrir e toda vez que volta para o primeiro plano
+(por exemplo, ao trocar de app e voltar). Quando encontra uma versão
+mais nova, aparece um aviso na parte de baixo da tela — **"Nova versão
+disponível"** — com o botão **Atualizar agora**; tocando nele, o app
+aplica a versão nova e recarrega sozinho. Se o aviso não aparecer, o
+selo **V7** no canto superior direito confirma qual versão está rodando.
+Se ele ainda mostrar a versão antiga depois de voltar ao app, feche o
+app por completo (tire dos apps recentes) e abra de novo.
 
 O ícone do app traz a palavra **"My"** em branco e negrito um pouco acima
 do triângulo de play, para diferenciar o app do YouTube original.
