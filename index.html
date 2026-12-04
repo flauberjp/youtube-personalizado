@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="YT Personalizado" />
+  <title>YouTube Personalizado — Sem Algoritmo</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23dc2626'/%3E%3Cpath d='M204 162l156 94-156 94V162z' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            zinc: {
+              850: '#1f1f23',
+              925: '#121215',
+              950: '#09090b'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    @keyframes fadeInSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-card-in {
+      animation: fadeInSlide 0.25s ease-out forwards;
+    }
+
+    /* Mini player flutuante (dentro do app): arrastar pelo botão ⤢ */
+    #bottomPlayerBar.floating-player {
+      top: 80px !important;
+      bottom: auto !important;
+      left: auto !important;
+      right: 16px !important;
+      width: min(360px, 92vw) !important;
+      border-radius: 16px !important;
+      border: 1px solid #3f3f46 !important;
+      overflow: hidden;
+    }
+    #bottomPlayerBar.floating-player #playerExpandedPanel { max-width: 100%; padding-left: 8px; padding-right: 8px; }
+    #floatToggleBtn { cursor: grab; touch-action: none; }
+    #floatToggleBtn:active { cursor: grabbing; }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col selection:bg-red-600 selection:text-white">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-red-600 flex items-center justify-center shadow-lg shadow-red-600/20 shrink-0">
+          <svg class="w-5 h-5 text-white fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">YouTube Personalizado</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              100% RSS • Sem Algoritmo
+            </span>
+          </div>
+          <p id="syncStatusText" class="text-xs text-zinc-400">Carregando canais...</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="installPwaBtn" onclick="triggerPwaInstall()" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/>
+          </svg>
+          <span>Instalar App</span>
+        </button>
+
+        <button id="refreshFeedBtn" onclick="syncAllFeeds(true)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-medium border border-zinc-700 transition">
+          <svg id="refreshIcon" class="w-4 h-4 text-red-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          <span>Atualizar</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="max-w-7xl mx-auto px-4 flex items-center gap-1 border-t border-zinc-900 overflow-x-auto">
+      <button onclick="switchTab('feed')" id="tab-feed" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-red-600 text-white whitespace-nowrap flex items-center gap-2">
+        <span>Feed</span>
+        <span id="badge-feed" class="px-1.5 py-0.2 text-[11px] rounded-full bg-zinc-800 text-zinc-300">0</span>
+      </button>
+      <button onclick="switchTab('channels')" id="tab-channels" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 whitespace-nowrap flex items-center gap-2">
+        <span>Canais</span>
+        <span id="badge-channels" class="px-1.5 py-0.2 text-[11px] rounded-full bg-zinc-800 text-zinc-300">21</span>
+      </button>
+      <button onclick="switchTab('import')" id="tab-import" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 whitespace-nowrap">
+        Importar
+      </button>
+      <button onclick="switchTab('queue')" id="tab-queue" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 whitespace-nowrap flex items-center gap-2">
+        <span>Fila</span>
+        <span id="badge-queue" class="px-1.5 py-0.2 text-[11px] rounded-full bg-red-600/20 text-red-400">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Privacy & Ads Transparency Banner -->
+  <div class="bg-zinc-900/70 border-b border-zinc-800/60">
+    <div class="max-w-7xl mx-auto px-4 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-400">
+      <div class="flex items-start sm:items-center gap-2">
+        <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+        </svg>
+        <span>
+          Reprodução via <strong class="text-zinc-200">youtube-nocookie.com</strong> (sem cookies de rastreamento). Um anúncio servido pelo YouTube ainda pode aparecer ocasionalmente no embed sem login; apenas o <strong class="text-zinc-200">YouTube Premium</strong> no próprio YouTube garante zero anúncios.
+        </span>
+      </div>
+      <span id="autoSyncBadge" class="text-[11px] text-zinc-500 whitespace-nowrap">Sync diário automático ativo</span>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5 pb-36">
+
+    <!-- TAB 1: FEED -->
+    <section id="view-feed" class="space-y-4">
+      <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-zinc-900/50 p-3 rounded-xl border border-zinc-800/80">
+        <div class="flex flex-1 gap-2">
+          <div class="relative flex-1">
+            <svg class="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/>
+            </svg>
+            <input id="feedSearchInput" type="text" oninput="applyFeedFilters()" placeholder="Filtrar vídeos ou canais inscritos..." class="w-full bg-zinc-950 border border-zinc-800 rounded-lg pl-9 pr-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-red-500" />
+          </div>
+          <select id="channelFilterSelect" onchange="applyFeedFilters()" class="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-sm text-zinc-200 max-w-[170px] sm:max-w-[230px] focus:outline-none focus:border-red-500">
+            <option value="ALL">Todos os canais</option>
+          </select>
+        </div>
+
+        <div class="flex items-center justify-between sm:justify-end gap-2">
+          <button onclick="addAllVisibleToQueue()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 border border-zinc-700 transition">
+            + Enfileirar visíveis
+          </button>
+        </div>
+      </div>
+
+      <!-- Progressive Sync Progress Bar -->
+      <div id="syncProgressBanner" class="hidden bg-zinc-900 border border-zinc-800 rounded-xl p-3 flex items-center gap-3">
+        <div class="w-4 h-4 border-2 border-red-500 border-t-transparent rounded-full animate-spin shrink-0"></div>
+        <div class="flex-1">
+          <p id="syncProgressText" class="text-xs font-medium text-zinc-200">Sincronizando canais...</p>
+          <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-1.5 overflow-hidden">
+            <div id="syncProgressBar" class="bg-red-600 h-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div id="feedEmptyState" class="hidden text-center py-14 bg-zinc-900/40 rounded-2xl border border-zinc-800/80 px-4">
+        <p class="text-zinc-300 font-medium">Nenhum vídeo encontrado</p>
+        <p class="text-xs text-zinc-500 mt-1">Tente limpar o filtro ou clique em Atualizar para buscar os feeds RSS.</p>
+      </div>
+
+      <!-- Video Grid -->
+      <div id="videoGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+    </section>
+
+    <!-- TAB 2: CANAIS -->
+    <section id="view-channels" class="hidden space-y-5">
+      <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5">
+        <h2 class="text-base font-semibold text-white">Adicionar canal inscrito</h2>
+        <p class="text-xs text-zinc-400 mt-0.5">Cole o <code class="text-zinc-300">@handle</code>, a URL do canal ou o ID (<code class="text-zinc-300">UC...</code>).</p>
+
+        <form onsubmit="handleAddChannelForm(event)" class="mt-3 flex flex-col sm:flex-row gap-2.5">
+          <input id="newChannelInput" type="text" required placeholder="Ex: @Fireship, https://youtube.com/@TED ou UCat2tlm29PRViBe8_yz4j5Q" class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-red-500" />
+          <button id="addChannelBtn" type="submit" class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold transition shrink-0">
+            + Adicionar Canal
+          </button>
+        </form>
+        <p id="addChannelFeedback" class="text-xs mt-2 hidden"></p>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-zinc-300">Canais cadastrados (<span id="channelsCountLabel">0</span>)</h3>
+        <button onclick="resetDefaultChannels()" class="text-xs text-zinc-400 hover:text-zinc-200 underline">Restaurar 21 canais padrão</button>
+      </div>
+
+      <div id="channelsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- TAB 3: IMPORTAR -->
+    <section id="view-import" class="hidden space-y-5 max-w-3xl">
+      <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5 space-y-4">
+        <div>
+          <h2 class="text-base font-semibold text-white">Importar inscrições do Google Takeout</h2>
+          <p class="text-xs text-zinc-400 mt-1">Traga todas as suas inscrições oficiais do YouTube de uma só vez sem precisar fazer login.</p>
+        </div>
+
+        <ol class="space-y-2.5 text-xs text-zinc-300 bg-zinc-950/80 p-4 rounded-xl border border-zinc-800/80 list-decimal list-inside">
+          <li>Acesse <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer" class="text-red-400 underline font-medium">takeout.google.com</a> e clique em <strong>Desmarcar tudo</strong>.</li>
+          <li>Role até o final, marque apenas <strong>YouTube e YouTube Music</strong> e clique em <strong>Todos os dados do YouTube incluídos</strong>.</li>
+          <li>Deixe marcada somente a opção <strong>inscrições</strong> (<em>subscriptions</em>) e avance para exportar o arquivo <code>.zip</code>.</li>
+          <li>Extraia o ZIP e selecione abaixo o arquivo <code class="text-emerald-400">inscrições.csv</code> / <code class="text-emerald-400">subscriptions.csv</code> ou <code class="text-emerald-400">subscription_manager.xml</code>.</li>
+        </ol>
+
+        <div class="border-2 border-dashed border-zinc-700 hover:border-red-500/70 rounded-xl p-6 text-center transition bg-zinc-950/40">
+          <input id="takeoutFileInput" type="file" accept=".csv,.xml,.opml,text/csv,text/xml" onchange="handleTakeoutImport(event)" class="hidden" />
+          <label for="takeoutFileInput" class="cursor-pointer flex flex-col items-center gap-2">
+            <svg class="w-8 h-8 text-red-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+            </svg>
+            <span class="text-sm font-medium text-white">Selecionar arquivo CSV ou XML</span>
+            <span class="text-xs text-zinc-500">Suporta subscriptions.csv (Takeout) e subscription_manager.xml (OPML)</span>
+          </label>
+        </div>
+
+        <div id="importResultBox" class="hidden p-3.5 rounded-xl text-xs border"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: FILA DINÂMICA -->
+    <section id="view-queue" class="hidden space-y-4 max-w-3xl">
+      <div class="flex items-center justify-between bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4">
+        <div>
+          <h2 class="text-base font-semibold text-white">Fila de Reprodução</h2>
+          <p class="text-xs text-zinc-400">Quando um vídeo termina, o próximo inicia automaticamente.</p>
+        </div>
+        <button onclick="clearQueue()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-red-950/60 hover:text-red-300 text-xs text-zinc-300 border border-zinc-700 transition">
+          Limpar fila
+        </button>
+      </div>
+
+      <div id="queueEmptyState" class="text-center py-12 bg-zinc-900/40 rounded-2xl border border-zinc-800/80 px-4">
+        <p class="text-sm text-zinc-300 font-medium">Sua fila está vazia</p>
+        <p class="text-xs text-zinc-500 mt-1">Clique em <strong>+ Fila</strong> em qualquer vídeo do feed para montar sua sequência.</p>
+      </div>
+
+      <div id="queueList" class="space-y-2"></div>
+    </section>
+
+  </main>
+
+  <!-- Persistent Fixed Bottom Player -->
+  <div id="bottomPlayerBar" class="fixed bottom-0 inset-x-0 z-40 bg-zinc-925/95 backdrop-blur-xl border-t border-zinc-800 shadow-2xl transition-all duration-300">
+    <!-- Expanded Video Container -->
+    <div id="playerExpandedPanel" class="hidden max-w-5xl mx-auto px-4 pt-3 pb-1">
+      <div class="relative w-full aspect-video max-h-[58vh] bg-black rounded-xl overflow-hidden border border-zinc-800 shadow-inner">
+        <div id="ytPlayerMount" class="w-full h-full"></div>
+
+        <!-- Embed Error Fallback Overlay -->
+        <div id="playerErrorOverlay" class="hidden absolute inset-0 bg-zinc-950/95 flex flex-col items-center justify-center p-6 text-center z-20">
+          <svg class="w-10 h-10 text-amber-400 mb-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+          </svg>
+          <p id="playerErrorTitle" class="text-sm font-semibold text-white">O proprietário deste vídeo bloqueou a reprodução incorporada</p>
+          <p id="playerErrorSub" class="text-xs text-zinc-400 mt-1 max-w-md">Alguns canais desativam o player externo. Você pode abrir direto no YouTube ou aguardar o próximo vídeo da fila.</p>
+          <div class="flex flex-wrap items-center justify-center gap-2 mt-4">
+            <a id="openExternalYtLink" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold">
+              Assistir no YouTube
+            </a>
+            <button onclick="playNextInQueue()" class="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">
+              Próximo da fila
+            </button>
+          </div>
+        </div>
+      </div>
+      <p id="screenOffNote" class="text-[11px] text-zinc-500 mt-2 leading-snug">Com a tela desligada, a fila tenta avançar sozinha e os controles ficam na tela de bloqueio. Reprodução garantida com a tela desligada é recurso do YouTube Premium no app oficial do YouTube — se o embed pausar, toque em play na tela de bloqueio. O mini player flutuante funciona dentro do app; Picture-in-Picture sobre outros apps não está disponível para embeds web.</p>
+    </div>
+
+    <!-- Mini / Control Bar -->
+    <div class="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" onclick="togglePlayerExpand()">
+        <div class="w-12 h-9 rounded-lg bg-zinc-800 overflow-hidden shrink-0 relative flex items-center justify-center border border-zinc-700">
+          <img id="miniPlayerThumb" src="" alt="" class="w-full h-full object-cover hidden" />
+          <svg id="miniPlayerPlaceholder" class="w-4 h-4 text-zinc-500" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </div>
+        <div class="min-w-0 flex-1">
+          <p id="miniPlayerTitle" class="text-xs sm:text-sm font-medium text-zinc-100 truncate">Nenhum vídeo em reprodução</p>
+          <p id="miniPlayerChannel" class="text-[11px] text-zinc-400 truncate">Selecione um vídeo no feed ou na fila</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button onclick="playPreviousInQueue()" title="Anterior" class="p-2 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+        </button>
+        <button onclick="togglePlayPause()" id="playPauseBtn" title="Play / Pausar" class="p-2 rounded-lg bg-red-600 hover:bg-red-500 text-white transition">
+          <svg id="playPauseIcon" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button onclick="playNextInQueue()" title="Próximo" class="p-2 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+        <button onclick="switchTab('queue')" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-xs text-zinc-200 transition">
+          <span>Fila</span>
+          <span id="miniQueueCount" class="text-red-400 font-semibold">0</span>
+        </button>
+        <button onclick="toggleFloatingPlayer(event)" id="floatToggleBtn" title="Mini player flutuante — arrastar para mover" class="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/></svg>
+        </button>
+        <button onclick="togglePlayerExpand()" id="expandPlayerBtn" title="Expandir / Recolher Player" class="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition">
+          <svg id="expandChevronIcon" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastNotification" class="fixed top-20 right-4 z-50 hidden bg-zinc-900 border border-zinc-700 text-zinc-100 text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl"></div>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api" referrerpolicy="strict-origin-when-cross-origin"></script>
+
+  <script>
+    // =========================================================================
+    // 1. DEFAULT 21 CHANNELS
+    // =========================================================================
+    const DEFAULT_CHANNELS = [
+      { name: "TED", handle: "@TED", channelId: "UCAuUUnT6oDeKwE6v1NGQxug" },
+      { name: "Java", handle: "@java", channelId: "UCmRtPmgnQ04CMUpSUqPfhxQ" },
+      { name: "BMFVR", handle: "@bmfvr", channelId: "UCBJ1rwS7ARoCWLdab0wLD-Q" },
+      { name: "Cas and Chary XR", handle: "@casandchary", channelId: "UCN0FGqUt7e79xKoPAZQ8tww" },
+      { name: "Fatos Desconhecidos", handle: "@fatosdesconhecidos", channelId: "UCbAiIkPobUFy71zlmwVw3jw" },
+      { name: "Roberto Coviello", handle: "", channelId: "UCat2tlm29PRViBe8_yz4j5Q" },
+      { name: "ThrillSeeker", handle: "", channelId: "UCSbdMXOI_3HGiFviLZO6kNA" },
+      { name: "Google DeepMind", handle: "@GoogleDeepMind", channelId: "UCP7jMXSY2xbc3KCAE0MHQ-A" },
+      { name: "Lurucas VR", handle: "@lurucasvr", channelId: "UCCWx9yfQC4wMDuPmszpWa-A" },
+      { name: "Dinheiro Descomplicado", handle: "", channelId: "UCnD7qMT-ymczMl7DIAncZZw" },
+      { name: "Meta Developers", handle: "@MetaDevelopers", channelId: "UCP_lo1MFyx5IXDeD9s_6nUw" },
+      { name: "The Tech Chap", handle: "@thetechchap", channelId: "UCzlXf-yUIaOpOjEjPrOO9TA" },
+      { name: "Qualquer Estrada", handle: "@QualquerEstrada", channelId: "UCw4S1KBdhY1YBCCK9Wa57hw" },
+      { name: "Fireship", handle: "@Fireship", channelId: "UCsBjURrPoezykLs9EqgamOA" },
+      { name: "Nova Acrópole Brasil", handle: "@NovaAcropole", channelId: "UCAMO_xP86YB4FSHD1Mi_GpA" },
+      { name: "InfoWorld", handle: "@InfoWorld", channelId: "UC46BCt0WGx7_BHvkSlQnEFw" },
+      { name: "Boston Dynamics", handle: "@BostonDynamics", channelId: "UC7vVhkEfw4nOGp8TyDk7RcQ" },
+      { name: "Porta dos Fundos", handle: "@portadosfundos", channelId: "UCEWHPFNilsT0IfQfutVzsag" },
+      { name: "Kim Kataguiri", handle: "@kimkataguiri", channelId: "UCpHQyEuBXwYBvXC1_NResCg" },
+      { name: "Hugh Hou", handle: "@hughhou", channelId: "UCeEqIv7lVwOOLnwxuuhQFuQ" },
+      { name: "Google Cloud", handle: "@GoogleCloud", channelId: "UCTMRxtyHoE3LPcrl-kT4AQQ" }
+    ];
+
+    // IDs acima foram verificados (21/21, formato ^UC[a-zA-Z0-9_-]{22}$).
+    // Não há "sanitize" de placeholder: um ID inválido é rejeitado por
+    // isValidChannelId() e o canal só volta a ser resolvido pelo @handle
+    // (fallback) quando o usuário o adiciona sem um ID conhecido.
+
+    const STORAGE_KEYS = {
+      CHANNELS: 'ytp_channels_v2',
+      VIDEOS: 'ytp_videos_v2',
+      QUEUE: 'ytp_queue_v2',
+      LAST_SYNC: 'ytp_last_sync_v2'
+    };
+
+    let channels = [];
+    let videos = [];
+    let renderedVideoIds = new Set();
+    let queue = [];
+    let currentVideo = null;
+    let ytPlayer = null;
+    let ytApiReady = false;
+    let isPlayerExpanded = false;
+    let isSyncing = false;
+    let errorSkipTimer = null;
+    let deferredInstallPrompt = null;
+
+    // =========================================================================
+    // 2. INITIALIZATION & PWA SERVICE WORKER
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      registerServiceWorker();
+      loadStateFromStorage();
+      renderChannelsList();
+      updateChannelFilterDropdown();
+      renderQueue();
+      updateBadges();
+      setupMediaSessionHandlers();
+
+      if (videos.length > 0) {
+        renderInitialCachedFeed();
+      }
+
+      const lastSync = Number(localStorage.getItem(STORAGE_KEYS.LAST_SYNC) || 0);
+      const twentyFourHours = 24 * 60 * 60 * 1000;
+      if (videos.length === 0 || Date.now() - lastSync > twentyFourHours) {
+        syncAllFeeds(false);
+      } else {
+        const dateStr = new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        document.getElementById('syncStatusText').textContent = `Atualizado hoje às ${dateStr} • ${videos.length} vídeos`;
+      }
+
+      // Check every 30 min if 24h elapsed while app stays open
+      setInterval(() => {
+        const last = Number(localStorage.getItem(STORAGE_KEYS.LAST_SYNC) || 0);
+        if (Date.now() - last > twentyFourHours && !isSyncing) {
+          syncAllFeeds(false);
+        }
+      }, 30 * 60 * 1000);
+    });
+
+    function registerServiceWorker() {
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById('installPwaBtn');
+      btn.classList.remove('hidden');
+      btn.classList.add('inline-flex');
+    });
+
+    async function triggerPwaInstall() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        document.getElementById('installPwaBtn').classList.add('hidden');
+      }
+      deferredInstallPrompt = null;
+    }
+
+    function loadStateFromStorage() {
+      try {
+        const savedChannels = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHANNELS) || 'null');
+        channels = Array.isArray(savedChannels) && savedChannels.length > 0
+          ? savedChannels
+          : JSON.parse(JSON.stringify(DEFAULT_CHANNELS));
+
+        // Canais salvos de uma versão antiga podem ter IDs inválidos: limpa o
+        // ID para o resolver pelo @handle tentar de novo (não usa ID inválido).
+        channels.forEach(c => { if (c.channelId && !isValidChannelId(c.channelId)) c.channelId = ''; });
+
+        const savedVideos = JSON.parse(localStorage.getItem(STORAGE_KEYS.VIDEOS) || '[]');
+        videos = Array.isArray(savedVideos) ? savedVideos : [];
+        sortVideosChronologically();
+
+        const savedQueue = JSON.parse(localStorage.getItem(STORAGE_KEYS.QUEUE) || '[]');
+        queue = Array.isArray(savedQueue) ? savedQueue : [];
+      } catch {
+        channels = JSON.parse(JSON.stringify(DEFAULT_CHANNELS));
+        videos = [];
+        queue = [];
+      }
+    }
+
+    function saveChannels() {
+      localStorage.setItem(STORAGE_KEYS.CHANNELS, JSON.stringify(channels));
+      updateBadges();
+      updateChannelFilterDropdown();
+    }
+
+    function saveVideos() {
+      localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(videos.slice(0, 600)));
+      updateBadges();
+    }
+
+    function saveQueue() {
+      localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(queue));
+      updateBadges();
+    }
+
+    // =========================================================================
+    // 3. CORS-RESILIENT FETCH & HANDLE RESOLVER
+    // =========================================================================
+    async function fetchTextWithFallback(targetUrl) {
+      const proxies = [
+        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+      ];
+
+      for (const makeProxy of proxies) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 9000);
+          const res = await fetch(makeProxy(targetUrl), { signal: controller.signal });
+          clearTimeout(timer);
+          if (res.ok) {
+            const text = await res.text();
+            if (text && text.length > 80) return text;
+          }
+        } catch {
+          // Try next proxy
+        }
+      }
+      throw new Error('Falha ao buscar recurso externo');
+    }
+
+    function isValidChannelId(id) {
+      return /^UC[a-zA-Z0-9_-]{22}$/.test((id || '').trim());
+    }
+
+    async function resolveChannelId(channelObj) {
+      if (isValidChannelId(channelObj.channelId)) {
+        return channelObj.channelId.trim();
+      }
+
+      const raw = (channelObj.handle || channelObj.name || '').trim();
+      if (!raw) return null;
+
+      const handleSlug = raw.startsWith('@') ? raw : `@${raw.replace(/\s+/g, '')}`;
+      const pageUrl = `https://www.youtube.com/${encodeURIComponent(handleSlug)}`;
+
+      try {
+        const html = await fetchTextWithFallback(pageUrl);
+        const patterns = [
+          /"channelId":"(UC[a-zA-Z0-9_-]{22})"/,
+          /itemprop="channelId"\s+content="(UC[a-zA-Z0-9_-]{22})"/,
+          /https:\/\/www\.youtube\.com\/channel\/(UC[a-zA-Z0-9_-]{22})/,
+          /"externalId":"(UC[a-zA-Z0-9_-]{22})"/
+        ];
+        for (const regex of patterns) {
+          const match = html.match(regex);
+          if (match && isValidChannelId(match[1])) {
+            channelObj.channelId = match[1];
+            saveChannels();
+            return match[1];
+          }
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    }
+
+    // =========================================================================
+    // 4. PROGRESSIVE RSS SYNC — FEED GLOBALMENTE CRONOLÓGICO
+    // Após cada lote, o feed inteiro é reordenado por data de publicação
+    // (mais recente primeiro) e re-renderizado. Nada de agrupar por canal.
+    // =========================================================================
+    function parseRssXml(xmlText, fallbackChannelName, channelId) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, 'application/xml');
+      const entries = Array.from(doc.querySelectorAll('entry'));
+      const feedTitle = doc.querySelector('feed > title')?.textContent?.trim() || fallbackChannelName;
+
+      return entries.map((entry) => {
+        const videoId = entry.getElementsByTagName('yt:videoId')[0]?.textContent?.trim()
+          || entry.querySelector('id')?.textContent?.replace('yt:video:', '').trim();
+        const title = entry.querySelector('title')?.textContent?.trim() || 'Sem título';
+        const published = entry.querySelector('published')?.textContent?.trim() || new Date().toISOString();
+        const author = entry.querySelector('author > name')?.textContent?.trim() || feedTitle;
+        const thumb = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+
+        return {
+          videoId,
+          title,
+          channelName: author,
+          channelId,
+          published,
+          timestamp: new Date(published).getTime() || 0,
+          thumbnail: thumb
+        };
+      }).filter(v => v.videoId);
+    }
+
+    async function fetchSingleChannelRss(channelObj) {
+      let cid = await resolveChannelId(channelObj);
+      if (!cid) return [];
+
+      const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${cid}`;
+      try {
+        const xml = await fetchTextWithFallback(rssUrl);
+        const parsed = parseRssXml(xml, channelObj.name, cid);
+        if (parsed.length > 0 && parsed[0].channelName && channelObj.name.startsWith('@')) {
+          channelObj.name = parsed[0].channelName;
+          saveChannels();
+        }
+        return parsed;
+      } catch {
+        // Retry resolving handle once in case stored channelId became stale
+        if (channelObj.handle) {
+          channelObj.channelId = '';
+          cid = await resolveChannelId(channelObj);
+          if (cid) {
+            const xmlRetry = await fetchTextWithFallback(`https://www.youtube.com/feeds/videos.xml?channel_id=${cid}`);
+            return parseRssXml(xmlRetry, channelObj.name, cid);
+          }
+        }
+        return [];
+      }
+    }
+
+    async function syncAllFeeds(manualReset = false) {
+      if (isSyncing) return;
+      isSyncing = true;
+
+      const refreshIcon = document.getElementById('refreshIcon');
+      const progressBanner = document.getElementById('syncProgressBanner');
+      const progressText = document.getElementById('syncProgressText');
+      const progressBar = document.getElementById('syncProgressBar');
+      const statusText = document.getElementById('syncStatusText');
+
+      refreshIcon.classList.add('animate-spin');
+      progressBanner.classList.remove('hidden');
+
+      if (manualReset) {
+        videos = [];
+        renderedVideoIds.clear();
+        document.getElementById('videoGrid').innerHTML = '';
+        document.getElementById('feedEmptyState').classList.add('hidden');
+      }
+
+      const total = channels.length;
+      let completed = 0;
+      let loadedVideosCount = videos.length;
+      let cursor = 0;
+      const concurrency = 4;
+
+      progressText.textContent = `Sincronizando: 0/${total} canais lidos...`;
+      progressBar.style.width = '2%';
+
+      async function worker() {
+        while (cursor < channels.length) {
+          const idx = cursor++;
+          const ch = channels[idx];
+          const channelVideos = await fetchSingleChannelRss(ch);
+
+          // Sort chronologically within this channel's batch
+          channelVideos.sort((a, b) => b.timestamp - a.timestamp);
+
+          // Adiciona só vídeos novos e reordena o feed INTEIRO por data,
+          // para o mais recente de qualquer canal ficar no topo.
+          const freshVideos = [];
+          for (const v of channelVideos) {
+            if (!renderedVideoIds.has(v.videoId)) {
+              renderedVideoIds.add(v.videoId);
+              videos.push(v);
+              freshVideos.push(v);
+            }
+          }
+
+          if (freshVideos.length > 0) {
+            sortVideosChronologically();
+            renderFeedSorted();
+            loadedVideosCount = videos.length;
+            saveVideos();
+          }
+
+          completed++;
+          const pct = Math.round((completed / Math.max(total, 1)) * 100);
+          progressBar.style.width = `${pct}%`;
+          progressText.textContent = `Sincronizando: ${completed}/${total} canais lidos • ${loadedVideosCount} vídeos carregados`;
+          statusText.textContent = `Sincronizando ${completed}/${total} canais...`;
+        }
+      }
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+      localStorage.setItem(STORAGE_KEYS.LAST_SYNC, String(Date.now()));
+      isSyncing = false;
+      refreshIcon.classList.remove('animate-spin');
+      progressBanner.classList.add('hidden');
+
+      const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      statusText.textContent = `Sincronizado às ${timeStr} • ${videos.length} vídeos de ${channels.length} canais`;
+
+      if (videos.length === 0) {
+        document.getElementById('feedEmptyState').classList.remove('hidden');
+      }
+      renderChannelsList();
+    }
+
+    // =========================================================================
+    // 5. FEED RENDERING & FILTERS
+    // =========================================================================
+    function formatRelativeDate(isoStr) {
+      const diffMs = Date.now() - new Date(isoStr).getTime();
+      const mins = Math.floor(diffMs / 60000);
+      if (mins < 60) return `há ${Math.max(1, mins)} min`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `há ${hours} h`;
+      const days = Math.floor(hours / 24);
+      if (days < 30) return `há ${days} d`;
+      return new Date(isoStr).toLocaleDateString('pt-BR');
+    }
+
+    function createVideoCardHtml(v) {
+      const searchQuery = document.getElementById('feedSearchInput').value.trim().toLowerCase();
+      const selectedChannel = document.getElementById('channelFilterSelect').value;
+
+      const matchesChannel = selectedChannel === 'ALL' || v.channelId === selectedChannel || v.channelName === selectedChannel;
+      const matchesQuery = !searchQuery
+        || v.title.toLowerCase().includes(searchQuery)
+        || v.channelName.toLowerCase().includes(searchQuery);
+      const hiddenClass = matchesChannel && matchesQuery ? '' : 'hidden';
+
+      const safeTitle = escapeHtml(v.title);
+      const safeChannel = escapeHtml(v.channelName);
+
+      return `
+        <article data-video-id="${v.videoId}" data-channel-id="${escapeHtml(v.channelId || v.channelName)}" data-search="${escapeHtml((v.title + ' ' + v.channelName).toLowerCase())}" class="video-card animate-card-in ${hiddenClass} bg-zinc-900/80 border border-zinc-800/90 hover:border-zinc-700 rounded-xl overflow-hidden flex flex-col justify-between transition group">
+          <div>
+            <div onclick="playVideoNow('${v.videoId}')" class="relative aspect-video bg-zinc-950 cursor-pointer overflow-hidden">
+              <img src="${v.thumbnail}" alt="${safeTitle}" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+              <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
+                <div class="w-11 h-11 rounded-full bg-red-600 text-white flex items-center justify-center shadow-lg">
+                  <svg class="w-5 h-5 fill-current ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                </div>
+              </div>
+            </div>
+            <div class="p-3">
+              <h3 onclick="playVideoNow('${v.videoId}')" class="text-sm font-semibold text-zinc-100 line-clamp-2 cursor-pointer hover:text-red-400 transition leading-snug">
+                ${safeTitle}
+              </h3>
+              <div class="flex items-center justify-between gap-2 mt-2 text-xs text-zinc-400">
+                <span class="truncate font-medium text-zinc-300">${safeChannel}</span>
+                <span class="shrink-0 text-[11px] text-zinc-500">${formatRelativeDate(v.published)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="px-3 pb-3 pt-1 flex items-center gap-2">
+            <button onclick="playVideoNow('${v.videoId}')" class="flex-1 py-1.5 px-2.5 rounded-lg bg-zinc-800 hover:bg-red-600 text-zinc-100 hover:text-white text-xs font-medium transition">
+              Assistir
+            </button>
+            <button onclick="addToQueueById('${v.videoId}')" class="py-1.5 px-3 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 text-xs font-medium border border-zinc-700/80 transition">
+              + Fila
+            </button>
+          </div>
+        </article>
+      `;
+    }
+
+    // Ordenação global do feed: mais recente primeiro, entre TODOS os canais.
+    function sortVideosChronologically() {
+      videos.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    }
+
+    // Re-renderiza o feed inteiro já ordenado (respeita busca/filtro via
+    // createVideoCardHtml + applyFeedFilters). Chamada após cada lote de sync.
+    function renderFeedSorted() {
+      const grid = document.getElementById('videoGrid');
+      document.getElementById('feedEmptyState').classList.add('hidden');
+      sortVideosChronologically();
+      grid.innerHTML = videos.map(createVideoCardHtml).join('');
+      applyFeedFilters();
+    }
+
+    function appendVideosToFeedDOM(videoBatch) {
+      // Compat: o nome antigo agora ordena o feed inteiro e re-renderiza,
+      // em vez de empilhar vídeos na ordem em que os canais terminaram.
+      renderFeedSorted();
+    }
+
+    function renderInitialCachedFeed() {
+      const grid = document.getElementById('videoGrid');
+      grid.innerHTML = '';
+      renderedVideoIds.clear();
+      videos.forEach(v => renderedVideoIds.add(v.videoId));
+      renderFeedSorted();
+    }
+
+    function applyFeedFilters() {
+      const q = document.getElementById('feedSearchInput').value.trim().toLowerCase();
+      const ch = document.getElementById('channelFilterSelect').value;
+      const cards = document.querySelectorAll('.video-card');
+      let visibleCount = 0;
+
+      cards.forEach((card) => {
+        const cardCh = card.getAttribute('data-channel-id');
+        const cardSearch = card.getAttribute('data-search');
+        const okCh = ch === 'ALL' || cardCh === ch;
+        const okSearch = !q || cardSearch.includes(q);
+        if (okCh && okSearch) {
+          card.classList.remove('hidden');
+          visibleCount++;
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+
+      const empty = document.getElementById('feedEmptyState');
+      if (visibleCount === 0 && videos.length > 0) {
+        empty.classList.remove('hidden');
+      } else {
+        empty.classList.add('hidden');
+      }
+    }
+
+    function updateChannelFilterDropdown() {
+      const select = document.getElementById('channelFilterSelect');
+      const currentVal = select.value;
+      const sorted = [...channels].sort((a, b) => a.name.localeCompare(b.name));
+      select.innerHTML = `<option value="ALL">Todos os canais (${channels.length})</option>` +
+        sorted.map(c => `<option value="${escapeHtml(c.channelId || c.name)}">${escapeHtml(c.name)}</option>`).join('');
+      select.value = currentVal || 'ALL';
+    }
+
+    // =========================================================================
+    // 6. YOUTUBE-NOCOOKIE PLAYER & DYNAMIC QUEUE
+    // =========================================================================
+    function onYouTubeIframeAPIReady() {
+      ytApiReady = true;
+    }
+
+    function playVideoNow(videoId) {
+      const video = videos.find(v => v.videoId === videoId) || queue.find(v => v.videoId === videoId);
+      if (!video) return;
+
+      if (!queue.some(item => item.videoId === video.videoId)) {
+        queue.unshift(video);
+        saveQueue();
+        renderQueue();
+      }
+      startPlayback(video);
+    }
+
+    function startPlayback(video) {
+      currentVideo = video;
+      clearTimeout(errorSkipTimer);
+      document.getElementById('playerErrorOverlay').classList.add('hidden');
+      document.getElementById('openExternalYtLink').href = `https://www.youtube.com/watch?v=${video.videoId}`;
+
+      // Update Mini Bar UI
+      const thumb = document.getElementById('miniPlayerThumb');
+      thumb.src = video.thumbnail;
+      thumb.classList.remove('hidden');
+      document.getElementById('miniPlayerPlaceholder').classList.add('hidden');
+      document.getElementById('miniPlayerTitle').textContent = video.title;
+      document.getElementById('miniPlayerChannel').textContent = video.channelName;
+      updateMediaSession(video, true);
+
+      // Auto expand player when starting a video
+      if (!isPlayerExpanded) {
+        togglePlayerExpand(true);
+      }
+
+      renderQueue();
+
+      if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
+        ytPlayer.loadVideoById(video.videoId);
+        return;
+      }
+
+      const playerVars = {
+        autoplay: 1,
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1
+      };
+
+      if (window.location.origin && window.location.origin !== 'null' && window.location.protocol.startsWith('http')) {
+        playerVars.origin = window.location.origin;
+      }
+
+      if (ytApiReady && window.YT && window.YT.Player) {
+        ytPlayer = new YT.Player('ytPlayerMount', {
+          host: 'https://www.youtube-nocookie.com',
+          videoId: video.videoId,
+          playerVars,
+          events: {
+            onReady: (e) => {
+              const iframe = e.target.getIframe();
+              if (iframe) iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+              e.target.playVideo();
+            },
+            onStateChange: (e) => {
+              updatePlayPauseIcon(e.data === YT.PlayerState.PLAYING);
+              if ('mediaSession' in navigator) {
+                try { navigator.mediaSession.playbackState = e.data === YT.PlayerState.PLAYING ? 'playing' : 'paused'; } catch {}
+              }
+              if (e.data === YT.PlayerState.ENDED) {
+                playNextInQueue();
+              }
+            },
+            onError: () => {
+              handleEmbedPlaybackError();
+            }
+          }
+        });
+      } else {
+        // Fallback direct nocookie iframe if IFrame API script was blocked
+        const mount = document.getElementById('ytPlayerMount');
+        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${video.videoId}?autoplay=1&rel=0&playsinline=1" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      }
+    }
+
+    function handleEmbedPlaybackError() {
+      const overlay = document.getElementById('playerErrorOverlay');
+      overlay.classList.remove('hidden');
+      if (queue.length > 1) {
+        errorSkipTimer = setTimeout(() => {
+          playNextInQueue();
+        }, 6000);
+      }
+    }
+
+    function togglePlayerExpand(forceState) {
+      isPlayerExpanded = typeof forceState === 'boolean' ? forceState : !isPlayerExpanded;
+      const panel = document.getElementById('playerExpandedPanel');
+      const chevron = document.getElementById('expandChevronIcon');
+      if (isPlayerExpanded) {
+        panel.classList.remove('hidden');
+        chevron.classList.add('rotate-180');
+      } else {
+        panel.classList.add('hidden');
+        chevron.classList.remove('rotate-180');
+      }
+    }
+
+    function togglePlayPause() {
+      if (!ytPlayer || typeof ytPlayer.getPlayerState !== 'function') {
+        if (queue.length > 0 && !currentVideo) {
+          startPlayback(queue[0]);
+        }
+        return;
+      }
+      const state = ytPlayer.getPlayerState();
+      if (state === YT.PlayerState.PLAYING) {
+        ytPlayer.pauseVideo();
+      } else {
+        ytPlayer.playVideo();
+      }
+    }
+
+    function updatePlayPauseIcon(isPlaying) {
+      const icon = document.getElementById('playPauseIcon');
+      icon.innerHTML = isPlaying
+        ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
+        : '<path d="M8 5v14l11-7z"/>';
+    }
+
+    function addToQueueById(videoId) {
+      const video = videos.find(v => v.videoId === videoId);
+      if (!video) return;
+      if (queue.some(q => q.videoId === videoId)) {
+        showToast('Este vídeo já está na fila.');
+        return;
+      }
+      queue.push(video);
+      saveQueue();
+      renderQueue();
+      showToast(`Adicionado à fila: ${video.title.slice(0, 38)}...`);
+    }
+
+    function addAllVisibleToQueue() {
+      const visibleCards = Array.from(document.querySelectorAll('.video-card:not(.hidden)'));
+      let added = 0;
+      visibleCards.forEach(card => {
+        const vid = card.getAttribute('data-video-id');
+        const video = videos.find(v => v.videoId === vid);
+        if (video && !queue.some(q => q.videoId === vid)) {
+          queue.push(video);
+          added++;
+        }
+      });
+      saveQueue();
+      renderQueue();
+      showToast(`${added} vídeo(s) adicionado(s) à fila.`);
+    }
+
+    function playNextInQueue() {
+      if (queue.length === 0) return;
+      if (!currentVideo) {
+        startPlayback(queue[0]);
+        return;
+      }
+      const idx = queue.findIndex(v => v.videoId === currentVideo.videoId);
+      if (idx >= 0 && idx + 1 < queue.length) {
+        startPlayback(queue[idx + 1]);
+      } else if (queue.length > 0 && idx === -1) {
+        startPlayback(queue[0]);
+      } else {
+        showToast('Fim da fila de reprodução.');
+      }
+    }
+
+    function playPreviousInQueue() {
+      if (!currentVideo || queue.length === 0) return;
+      const idx = queue.findIndex(v => v.videoId === currentVideo.videoId);
+      if (idx > 0) {
+        startPlayback(queue[idx - 1]);
+      }
+    }
+
+    function moveQueueItem(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= queue.length) return;
+      const [item] = queue.splice(index, 1);
+      queue.splice(target, 0, item);
+      saveQueue();
+      renderQueue();
+    }
+
+    function removeFromQueue(index) {
+      queue.splice(index, 1);
+      saveQueue();
+      renderQueue();
+    }
+
+    function clearQueue() {
+      queue = [];
+      saveQueue();
+      renderQueue();
+    }
+
+    function renderQueue() {
+      const list = document.getElementById('queueList');
+      const empty = document.getElementById('queueEmptyState');
+      document.getElementById('miniQueueCount').textContent = queue.length;
+
+      if (queue.length === 0) {
+        empty.classList.remove('hidden');
+        list.innerHTML = '';
+        return;
+      }
+
+      empty.classList.add('hidden');
+      list.innerHTML = queue.map((v, idx) => {
+        const isCurrent = currentVideo && currentVideo.videoId === v.videoId;
+        return `
+          <div class="flex items-center gap-3 p-2.5 rounded-xl border ${isCurrent ? 'bg-red-950/30 border-red-600/60' : 'bg-zinc-900/70 border-zinc-800'}">
+            <img src="${v.thumbnail}" alt="" onclick="startPlayback(queue[${idx}])" class="w-20 h-12 object-cover rounded-lg cursor-pointer shrink-0" />
+            <div onclick="startPlayback(queue[${idx}])" class="min-w-0 flex-1 cursor-pointer">
+              <p class="text-xs sm:text-sm font-medium text-zinc-100 truncate">${escapeHtml(v.title)}</p>
+              <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(v.channelName)} ${isCurrent ? '• Tocando agora' : ''}</p>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="moveQueueItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-300 text-xs" title="Subir">↑</button>
+              <button onclick="moveQueueItem(${idx}, 1)" ${idx === queue.length - 1 ? 'disabled' : ''} class="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-30 text-zinc-300 text-xs" title="Descer">↓</button>
+              <button onclick="removeFromQueue(${idx})" class="p-1.5 rounded bg-zinc-800 hover:bg-red-900/60 text-zinc-300 hover:text-red-300 text-xs" title="Remover">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 7. CHANNELS MANAGEMENT & GOOGLE TAKEOUT IMPORT
+    // =========================================================================
+    async function handleAddChannelForm(e) {
+      e.preventDefault();
+      const input = document.getElementById('newChannelInput');
+      const btn = document.getElementById('addChannelBtn');
+      const feedback = document.getElementById('addChannelFeedback');
+      const raw = input.value.trim();
+      if (!raw) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Buscando...';
+      feedback.classList.add('hidden');
+
+      let extractedId = '';
+      let extractedHandle = '';
+
+      const ucMatch = raw.match(/(UC[a-zA-Z0-9_-]{22})/);
+      const handleMatch = raw.match(/(@[a-zA-Z0-9_.-]+)/);
+
+      if (ucMatch) {
+        extractedId = ucMatch[1];
+      } else if (handleMatch) {
+        extractedHandle = handleMatch[1];
+      } else {
+        extractedHandle = raw.startsWith('@') ? raw : `@${raw.replace(/\s+/g, '')}`;
+      }
+
+      const candidate = {
+        name: extractedHandle || extractedId,
+        handle: extractedHandle,
+        channelId: extractedId
+      };
+
+      const resolvedId = await resolveChannelId(candidate);
+      btn.disabled = false;
+      btn.textContent = '+ Adicionar Canal';
+
+      if (!resolvedId) {
+        feedback.textContent = 'Não foi possível localizar o ID RSS deste canal. Tente colar o ID UC... ou verifique o @handle.';
+        feedback.className = 'text-xs mt-2 text-red-400';
+        feedback.classList.remove('hidden');
+        return;
+      }
+
+      if (channels.some(c => c.channelId === resolvedId)) {
+        feedback.textContent = 'Este canal já está na sua lista.';
+        feedback.className = 'text-xs mt-2 text-amber-400';
+        feedback.classList.remove('hidden');
+        return;
+      }
+
+      candidate.channelId = resolvedId;
+      const newVideos = await fetchSingleChannelRss(candidate);
+      channels.unshift(candidate);
+      saveChannels();
+      renderChannelsList();
+
+      const fresh = newVideos.filter(v => !renderedVideoIds.has(v.videoId));
+      fresh.forEach(v => {
+        renderedVideoIds.add(v.videoId);
+        videos.push(v);
+      });
+      if (fresh.length > 0) {
+        sortVideosChronologically();
+        renderFeedSorted();
+        saveVideos();
+      }
+
+      input.value = '';
+      feedback.textContent = `Canal "${candidate.name}" adicionado com sucesso (${fresh.length} vídeos carregados).`;
+      feedback.className = 'text-xs mt-2 text-emerald-400';
+      feedback.classList.remove('hidden');
+    }
+
+    function removeChannel(index) {
+      const removed = channels.splice(index, 1)[0];
+      saveChannels();
+      renderChannelsList();
+      showToast(`Canal removido: ${removed.name}`);
+    }
+
+    function resetDefaultChannels() {
+      channels = JSON.parse(JSON.stringify(DEFAULT_CHANNELS));
+      saveChannels();
+      renderChannelsList();
+      syncAllFeeds(true);
+    }
+
+    function renderChannelsList() {
+      const container = document.getElementById('channelsList');
+      document.getElementById('channelsCountLabel').textContent = channels.length;
+      container.innerHTML = channels.map((ch, idx) => `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-900/70 border border-zinc-800">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-zinc-100 truncate">${escapeHtml(ch.name)}</p>
+            <p class="text-[11px] text-zinc-500 truncate">${escapeHtml(ch.handle || ch.channelId || 'Aguardando resolução RSS')}</p>
+          </div>
+          <button onclick="removeChannel(${idx})" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-red-950/70 text-xs text-zinc-400 hover:text-red-300 transition shrink-0">
+            Remover
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function handleTakeoutImport(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const content = String(e.target?.result || '');
+        const imported = [];
+
+        if (file.name.endsWith('.xml') || file.name.endsWith('.opml') || content.trim().startsWith('<')) {
+          const doc = new DOMParser().parseFromString(content, 'application/xml');
+          doc.querySelectorAll('outline[xmlUrl]').forEach(node => {
+            const xmlUrl = node.getAttribute('xmlUrl') || '';
+            const match = xmlUrl.match(/channel_id=(UC[a-zA-Z0-9_-]{22})/);
+            const title = node.getAttribute('title') || node.getAttribute('text') || '';
+            if (match) {
+              imported.push({ name: title || match[1], handle: '', channelId: match[1] });
+            }
+          });
+        } else {
+          // Parse Google Takeout subscriptions.csv
+          const lines = content.split(/\r?\n/).filter(Boolean);
+          lines.forEach((line, idx) => {
+            if (idx === 0 && line.toLowerCase().includes('channel id')) return;
+            const cols = line.split(',');
+            const cid = (cols[0] || '').replace(/"/g, '').trim();
+            const title = (cols[2] || cols[1] || '').replace(/"/g, '').trim();
+            if (isValidChannelId(cid)) {
+              imported.push({ name: title || cid, handle: '', channelId: cid });
+            }
+          });
+        }
+
+        let addedCount = 0;
+        imported.forEach(item => {
+          if (!channels.some(c => c.channelId === item.channelId)) {
+            channels.push(item);
+            addedCount++;
+          }
+        });
+
+        const resultBox = document.getElementById('importResultBox');
+        resultBox.classList.remove('hidden');
+
+        if (addedCount > 0) {
+          saveChannels();
+          renderChannelsList();
+          resultBox.className = 'p-3.5 rounded-xl text-xs border bg-emerald-950/40 border-emerald-700/60 text-emerald-300';
+          resultBox.textContent = `${addedCount} novo(s) canal(is) importado(s) com sucesso! Sincronizando feeds...`;
+          syncAllFeeds(false);
+        } else {
+          resultBox.className = 'p-3.5 rounded-xl text-xs border bg-amber-950/40 border-amber-700/60 text-amber-300';
+          resultBox.textContent = 'Nenhum canal novo encontrado (os canais do arquivo já estavam cadastrados ou o formato não foi reconhecido).';
+        }
+      };
+      reader.readAsText(file);
+    }
+
+
+    // =========================================================================
+    // 7b. MEDIA SESSION (tela de bloqueio) & MINI PLAYER FLUTUANTE
+    // =========================================================================
+    // A fila avança sozinha pelo onStateChange ENDED do player; a Media Session
+    // só expõe play/pausa/anterior/próximo na tela de bloqueio. Limite honesto:
+    // o embed pode pausar com a tela desligada — tocar com a tela desligada
+    // garantido é recurso do YouTube Premium no app oficial.
+    function updateMediaSession(video, isPlaying) {
+      if (!('mediaSession' in navigator) || !video) return;
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: video.title || 'YouTube Personalizado',
+          artist: video.channelName || '',
+          album: 'YouTube Personalizado',
+          artwork: video.thumbnail ? [{ src: video.thumbnail, sizes: '120x90', type: 'image/jpeg' }] : []
+        });
+        navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      } catch { /* navegador sem suporte: ignora */ }
+    }
+
+    function setupMediaSessionHandlers() {
+      if (!('mediaSession' in navigator)) return;
+      try {
+        navigator.mediaSession.setActionHandler('play', () => {
+          if (ytPlayer && typeof ytPlayer.playVideo === 'function') ytPlayer.playVideo();
+          else if (queue.length > 0) startPlayback(queue[0]);
+        });
+        navigator.mediaSession.setActionHandler('pause', () => {
+          if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') ytPlayer.pauseVideo();
+        });
+        navigator.mediaSession.setActionHandler('previoustrack', () => playPreviousInQueue());
+        navigator.mediaSession.setActionHandler('nexttrack', () => playNextInQueue());
+      } catch { /* ação não suportada: ignora */ }
+    }
+
+    let isFloating = false;
+    function toggleFloatingPlayer(e) {
+      if (e) { e.stopPropagation(); e.preventDefault(); }
+      const bar = document.getElementById('bottomPlayerBar');
+      const btn = document.getElementById('floatToggleBtn');
+      isFloating = !isFloating;
+      if (isFloating) {
+        if (!isPlayerExpanded) togglePlayerExpand(true);
+        bar.classList.add('floating-player');
+        const saved = JSON.parse(localStorage.getItem('ytp_float_pos_v2') || 'null');
+        if (saved && typeof saved.top === 'number' && typeof saved.left === 'number') {
+          bar.style.top = saved.top + 'px';
+          bar.style.left = saved.left + 'px';
+          bar.style.right = 'auto';
+        }
+        if (btn) btn.classList.add('bg-red-600');
+        showToast('Mini player flutuante: arraste pelo botão ⤢ para mover.');
+      } else {
+        bar.classList.remove('floating-player');
+        bar.style.top = ''; bar.style.left = ''; bar.style.right = ''; bar.style.bottom = '';
+        if (btn) btn.classList.remove('bg-red-600');
+      }
+    }
+
+    // Arrastar o mini player flutuante pelo botão ⤢ (mouse e toque).
+    document.addEventListener('DOMContentLoaded', () => {
+      const btn = document.getElementById('floatToggleBtn');
+      if (!btn) return;
+      let dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
+      btn.addEventListener('pointerdown', (ev) => {
+        if (!isFloating) return;
+        ev.stopPropagation(); ev.preventDefault();
+        dragging = true;
+        const bar = document.getElementById('bottomPlayerBar');
+        const r = bar.getBoundingClientRect();
+        startX = ev.clientX; startY = ev.clientY; startLeft = r.left; startTop = r.top;
+        btn.setPointerCapture(ev.pointerId);
+      });
+      btn.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        const bar = document.getElementById('bottomPlayerBar');
+        const left = Math.max(0, Math.min(window.innerWidth - 120, startLeft + (ev.clientX - startX)));
+        const top = Math.max(0, Math.min(window.innerHeight - 80, startTop + (ev.clientY - startY)));
+        bar.style.left = left + 'px'; bar.style.top = top + 'px'; bar.style.right = 'auto';
+      });
+      const endDrag = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        const bar = document.getElementById('bottomPlayerBar');
+        const r = bar.getBoundingClientRect();
+        try { localStorage.setItem('ytp_float_pos_v2', JSON.stringify({ top: Math.round(r.top), left: Math.round(r.left) })); } catch {}
+      };
+      btn.addEventListener('pointerup', endDrag);
+      btn.addEventListener('pointercancel', endDrag);
+    });
+
+    // =========================================================================
+    // 8. NAVIGATION & HELPERS
+    // =========================================================================
+    function switchTab(tabName) {
+      ['feed', 'channels', 'import', 'queue'].forEach(name => {
+        const view = document.getElementById(`view-${name}`);
+        const btn = document.getElementById(`tab-${name}`);
+        if (name === tabName) {
+          view.classList.remove('hidden');
+          btn.classList.remove('border-transparent', 'text-zinc-400');
+          btn.classList.add('border-red-600', 'text-white');
+        } else {
+          view.classList.add('hidden');
+          btn.classList.remove('border-red-600', 'text-white');
+          btn.classList.add('border-transparent', 'text-zinc-400');
+        }
+      });
+    }
+
+    function updateBadges() {
+      document.getElementById('badge-feed').textContent = videos.length;
+      document.getElementById('badge-channels').textContent = channels.length;
+      document.getElementById('badge-queue').textContent = queue.length;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastNotification');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>

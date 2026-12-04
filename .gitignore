@@ -1,0 +1,11 @@
+# YouTube Personalizado — standalone (sem build, sem dependências)
+# Não há node_modules, dist nem banco de dados neste projeto.
+# Este arquivo só ignora lixo de sistema / editores.
+
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+*.swp
+*~
