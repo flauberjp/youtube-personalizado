@@ -142,8 +142,11 @@ app já está instalado, a caixa some sozinha.
 1. Abra o site no Safari.
 2. Toque em **Compartilhar** e depois em **Adicionar à Tela de Início**.
 
-O ícone é um SVG embutido (sem imagens PNG), então a prévia do ícone pode
-ficar genérica em alguns sistemas.
+Os ícones agora são arquivos reais (`icon.svg`, `icon-192.png` e
+`icon-512.png`, quadrado vermelho com triângulo de play branco), como no
+Alongamento a Cada Hora — assim o Chrome oferece a instalação de verdade
+do PWA ("Instalar app"), com o ícone vermelho na tela inicial, em vez de
+só "Adicionar à tela inicial" (atalho do navegador).
 
 ## Sincronização (24 h)
 

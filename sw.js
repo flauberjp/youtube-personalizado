@@ -1,9 +1,12 @@
-const CACHE_NAME = 'yt-personalizado-v3';
+const CACHE_NAME = 'yt-personalizado-v4';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './feed-snapshot.json'
+  './feed-snapshot.json',
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
