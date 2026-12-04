@@ -13,6 +13,10 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
+  <!-- Google Identity Services (login com Google): carrega o SDK do Google
+       para o botão "Conectar com Google" importar as inscrições do YouTube.
+       Sem servidor: o token de acesso fica só no navegador do usuário. -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -87,7 +91,7 @@
   <div id="versionBadge" aria-label="Versão do aplicativo">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
       <polygon points="0,0 34,0 34,34" fill="#dc2626" fill-opacity="0.85" />
-      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V7</text>
+      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V8</text>
     </svg>
   </div>
 
@@ -135,9 +139,6 @@
       <button onclick="switchTab('channels')" id="tab-channels" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 whitespace-nowrap flex items-center gap-2">
         <span>Canais</span>
         <span id="badge-channels" class="px-1.5 py-0.2 text-[11px] rounded-full bg-zinc-800 text-zinc-300">21</span>
-      </button>
-      <button onclick="switchTab('import')" id="tab-import" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 whitespace-nowrap">
-        Importar
       </button>
       <button onclick="switchTab('queue')" id="tab-queue" class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 whitespace-nowrap flex items-center gap-2">
         <span>Fila</span>
@@ -247,6 +248,30 @@
 
     <!-- TAB 2: CANAIS -->
     <section id="view-channels" class="hidden space-y-5">
+      <!-- Conta Google: importa as inscrições direto do YouTube, com login.
+           Substitui a aba Importar (Google Takeout). Sem servidor: o token
+           fica só no navegador do usuário e só vai para googleapis.com. -->
+      <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5">
+        <h2 class="text-base font-semibold text-white">Conta Google</h2>
+        <p class="text-xs text-zinc-400 mt-0.5">Conecte sua conta do Google para importar suas inscrições do YouTube de uma só vez — sem Google Takeout. O app só pede permissão para <strong class="text-zinc-200">ler suas inscrições</strong>; nada é enviado para nenhum servidor.</p>
+
+        <div id="googleAccountDisconnected" class="mt-3">
+          <button id="googleConnectBtn" type="button" onclick="connectGoogle()" class="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-900 text-sm font-semibold transition shrink-0 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed">Conectar com Google</button>
+          <p class="text-[11px] text-zinc-500 mt-2">Você vai autorizar o acesso somente de leitura às suas inscrições do YouTube.</p>
+        </div>
+
+        <div id="googleAccountConnected" class="hidden mt-3">
+          <p class="text-sm text-zinc-100">Conectado como <strong id="googleAccountName" class="text-white">conta conectada</strong></p>
+          <p id="googleLastSyncText" class="text-xs text-zinc-400 mt-0.5"></p>
+          <div class="flex flex-wrap gap-2 mt-3">
+            <button id="googleResyncBtn" type="button" onclick="resyncSubscriptions()" class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold transition shrink-0 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed">Ressincronizar inscrições</button>
+            <button type="button" onclick="disconnectGoogle()" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-medium border border-zinc-700 transition shrink-0 min-h-[44px]">Desconectar</button>
+          </div>
+          <p class="text-[11px] text-zinc-500 mt-2">A ressincronização só adiciona canais novos. Canais que você deixou de seguir no YouTube continuam aqui — remova manualmente se quiser.</p>
+        </div>
+
+        <p id="googleAccountFeedback" class="text-xs mt-2 hidden"></p>
+      </div>
       <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 sm:p-5">
         <h2 class="text-base font-semibold text-white">Adicionar canal inscrito</h2>
         <p class="text-xs text-zinc-400 mt-0.5">Cole o <code class="text-zinc-300">@handle</code>, a URL do canal ou o ID (<code class="text-zinc-300">UC...</code>).</p>
@@ -266,36 +291,6 @@
       </div>
 
       <div id="channelsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
-    </section>
-
-    <!-- TAB 3: IMPORTAR -->
-    <section id="view-import" class="hidden space-y-5 max-w-3xl">
-      <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5 space-y-4">
-        <div>
-          <h2 class="text-base font-semibold text-white">Importar inscrições do Google Takeout</h2>
-          <p class="text-xs text-zinc-400 mt-1">Traga todas as suas inscrições oficiais do YouTube de uma só vez sem precisar fazer login.</p>
-        </div>
-
-        <ol class="space-y-2.5 text-xs text-zinc-300 bg-zinc-950/80 p-4 rounded-xl border border-zinc-800/80 list-decimal list-inside">
-          <li>Acesse <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer" class="text-red-400 underline font-medium">takeout.google.com</a> e clique em <strong>Desmarcar tudo</strong>.</li>
-          <li>Role até o final, marque apenas <strong>YouTube e YouTube Music</strong> e clique em <strong>Todos os dados do YouTube incluídos</strong>.</li>
-          <li>Deixe marcada somente a opção <strong>inscrições</strong> (<em>subscriptions</em>) e avance para exportar o arquivo <code>.zip</code>.</li>
-          <li>Extraia o ZIP e selecione abaixo o arquivo <code class="text-emerald-400">inscrições.csv</code> / <code class="text-emerald-400">subscriptions.csv</code> ou <code class="text-emerald-400">subscription_manager.xml</code>.</li>
-        </ol>
-
-        <div class="border-2 border-dashed border-zinc-700 hover:border-red-500/70 rounded-xl p-6 text-center transition bg-zinc-950/40">
-          <input id="takeoutFileInput" type="file" accept=".csv,.xml,.opml,text/csv,text/xml" onchange="handleTakeoutImport(event)" class="hidden" />
-          <label for="takeoutFileInput" class="cursor-pointer flex flex-col items-center gap-2">
-            <svg class="w-8 h-8 text-red-500" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-            </svg>
-            <span class="text-sm font-medium text-white">Selecionar arquivo CSV ou XML</span>
-            <span class="text-xs text-zinc-500">Suporta subscriptions.csv (Takeout) e subscription_manager.xml (OPML)</span>
-          </label>
-        </div>
-
-        <div id="importResultBox" class="hidden p-3.5 rounded-xl text-xs border"></div>
-      </div>
     </section>
 
     <!-- TAB 4: FILA DINÂMICA -->
@@ -403,7 +398,22 @@
     // Versão do app — fonte única da verdade: o selo do canto superior
     // direito ("V" + APP_VERSION) e o cache do service worker (sw.js)
     // devem ser mudados juntos a cada publicação.
-    const APP_VERSION = "7";
+    const APP_VERSION = "8";
+
+    // =========================================================================
+    // LOGIN COM GOOGLE — client ID OAuth (configuração obrigatória)
+    // -------------------------------------------------------------------------
+    // Cole aqui o "ID do cliente OAuth" (tipo Aplicativo da Web) criado no
+    // Google Cloud Console para este app — veja o README, seção "Login com
+    // Google e importação de inscrições". A origem JavaScript autorizada
+    // desse client ID precisa ser: https://flauberjp.github.io
+    // Sem o client ID, o botão "Conectar com Google" mostra uma mensagem
+    // explicando a configuração em vez de quebrar. O client ID NÃO é um
+    // segredo (ele é público e vai no código), mas NUNCA cole aqui um
+    // "segredo do cliente" (client secret) — o fluxo por token do Google
+    // Identity Services não usa segredo e o app não tem servidor.
+    // =========================================================================
+    const GOOGLE_CLIENT_ID = "";
 
     // =========================================================================
     // 1. DEFAULT 21 CHANNELS
@@ -441,7 +451,10 @@
       CHANNELS: 'ytp_channels_v2',
       VIDEOS: 'ytp_videos_v2',
       QUEUE: 'ytp_queue_v2',
-      LAST_SYNC: 'ytp_last_sync_v2'
+      LAST_SYNC: 'ytp_last_sync_v2',
+      GOOGLE_TOKEN: 'ytp_google_token_v1',
+      GOOGLE_ACCOUNT: 'ytp_google_account_v1',
+      GOOGLE_LAST_SYNC: 'ytp_google_last_sync_v1'
     };
 
     let channels = [];
@@ -476,6 +489,7 @@
       setupMediaSessionHandlers();
       updateInstallBox();
       applyInstallCollapsed(loadInstallCollapsed());
+      updateGoogleAccountUI();
 
       if (videos.length === 0) {
         // Sem cache: carrega o snapshot embutido para o feed nunca ficar
@@ -797,6 +811,304 @@
         console.warn('[snapshot] falhou:', err && err.message ? err.message : err);
         return false;
       }
+    }
+
+    // =========================================================================
+    // 2c. LOGIN COM GOOGLE + IMPORTAÇÃO DE INSCRIÇÕES (2026-12-04)
+    // Substitui a aba Importar (Google Takeout): o usuário conecta a conta
+    // Google dentro do app e autoriza só a leitura das inscrições do
+    // YouTube (escopo youtube.readonly). Sem servidor: o token de acesso
+    // fica guardado só no navegador dele (localStorage) e só é enviado
+    // para googleapis.com. A ressincronização SÓ ADICIONA canais novos —
+    // nunca remove canais que ele deixou de seguir no YouTube (esses ele
+    // remove manualmente na aba Canais).
+    // Para funcionar, GOOGLE_CLIENT_ID precisa ter o client ID OAuth
+    // criado no Google Cloud Console (ver README) — sem ele, o botão
+    // mostra a mensagem de configuração em vez de quebrar.
+    // =========================================================================
+    const YOUTUBE_READONLY_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly openid email profile';
+
+    let googleTokenClient = null;
+    let googleTokenRequestResolver = null;
+
+    function showGoogleFeedback(msg, kind) {
+      const el = document.getElementById('googleAccountFeedback');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = 'text-xs mt-2 ' + (kind === 'ok' ? 'text-emerald-400' : kind === 'warn' ? 'text-amber-400' : 'text-red-400');
+      el.classList.remove('hidden');
+    }
+
+    function hideGoogleFeedback() {
+      const el = document.getElementById('googleAccountFeedback');
+      if (el) el.classList.add('hidden');
+    }
+
+    function loadGoogleToken() {
+      try {
+        const d = JSON.parse(localStorage.getItem(STORAGE_KEYS.GOOGLE_TOKEN) || 'null');
+        return d && d.token ? d : null;
+      } catch { return null; }
+    }
+
+    function saveGoogleToken(token, expiresInSec) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.GOOGLE_TOKEN, JSON.stringify({
+          token,
+          expiresAt: Date.now() + (Number(expiresInSec) || 3600) * 1000
+        }));
+      } catch { /* sem armazenamento: a sessão dura só até recarregar */ }
+    }
+
+    function clearGoogleToken() {
+      try { localStorage.removeItem(STORAGE_KEYS.GOOGLE_TOKEN); } catch {}
+    }
+
+    function loadGoogleAccount() {
+      try {
+        const d = JSON.parse(localStorage.getItem(STORAGE_KEYS.GOOGLE_ACCOUNT) || 'null');
+        return d && d.email ? d : null;
+      } catch { return null; }
+    }
+
+    function saveGoogleAccount(info) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.GOOGLE_ACCOUNT, JSON.stringify({
+          name: info && info.name ? String(info.name) : '',
+          email: info && info.email ? String(info.email) : ''
+        }));
+      } catch {}
+    }
+
+    function getGoogleTokenClient() {
+      if (!GOOGLE_CLIENT_ID) return null;
+      if (typeof google === 'undefined' || !google.accounts || !google.accounts.oauth2) return null;
+      if (!googleTokenClient) {
+        googleTokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: GOOGLE_CLIENT_ID,
+          scope: YOUTUBE_READONLY_SCOPE,
+          callback: (resp) => {
+            const resolve = googleTokenRequestResolver;
+            googleTokenRequestResolver = null;
+            if (resp && resp.access_token) {
+              saveGoogleToken(resp.access_token, resp.expires_in);
+              if (resolve) resolve(resp.access_token);
+            } else if (resolve) {
+              resolve(null);
+            }
+          },
+          error_callback: () => {
+            const resolve = googleTokenRequestResolver;
+            googleTokenRequestResolver = null;
+            if (resolve) resolve(null);
+          }
+        });
+      }
+      return googleTokenClient;
+    }
+
+    // Pede um token de acesso ao Google. prompt 'consent' força a tela de
+    // autorização (primeiro login); 'none' tenta silencioso (renovação).
+    // Devolve o token ou null (sem client ID, sem SDK, popup fechado...).
+    function requestGoogleAccessToken(promptMode) {
+      return new Promise((resolve) => {
+        if (!GOOGLE_CLIENT_ID) {
+          showGoogleFeedback('Ainda falta configurar o client ID do Google neste app — veja o README, seção "Login com Google e importação de inscrições".');
+          resolve(null);
+          return;
+        }
+        const client = getGoogleTokenClient();
+        if (!client) {
+          showGoogleFeedback('Não foi possível carregar o login do Google. Verifique a conexão com a internet e recarregue a página.');
+          resolve(null);
+          return;
+        }
+        googleTokenRequestResolver = resolve;
+        // Segurança: se nenhum callback do Google chegar, não trava o app.
+        setTimeout(() => {
+          if (googleTokenRequestResolver) {
+            googleTokenRequestResolver = null;
+            resolve(null);
+          }
+        }, 120000);
+        try {
+          client.requestAccessToken({ prompt: promptMode || 'none' });
+        } catch (err) {
+          googleTokenRequestResolver = null;
+          resolve(null);
+        }
+      });
+    }
+
+    // Token válido guardado, ou renovação silenciosa se expirou. null se
+    // precisar que o usuário conecte de novo.
+    async function getValidGoogleToken() {
+      const saved = loadGoogleToken();
+      if (saved && saved.expiresAt > Date.now() + 60000) return saved.token;
+      return requestGoogleAccessToken('none');
+    }
+
+    async function fetchGoogleUserInfo(token) {
+      const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      if (!res.ok) throw new Error('userinfo HTTP ' + res.status);
+      return res.json();
+    }
+
+    function updateGoogleAccountUI() {
+      const connected = document.getElementById('googleAccountConnected');
+      const disconnected = document.getElementById('googleAccountDisconnected');
+      if (!connected || !disconnected) return;
+      const saved = loadGoogleToken();
+      const account = loadGoogleAccount();
+      if (saved && saved.token) {
+        disconnected.classList.add('hidden');
+        connected.classList.remove('hidden');
+        const nameEl = document.getElementById('googleAccountName');
+        if (nameEl) {
+          nameEl.textContent = account && account.email
+            ? (account.name ? account.name + ' (' + account.email + ')' : account.email)
+            : 'conta conectada';
+        }
+        const lastEl = document.getElementById('googleLastSyncText');
+        if (lastEl) {
+          const last = Number(localStorage.getItem(STORAGE_KEYS.GOOGLE_LAST_SYNC) || 0);
+          lastEl.textContent = last
+            ? 'Última sincronização das inscrições: ' + new Date(last).toLocaleString('pt-BR')
+            : 'Inscrições ainda não sincronizadas.';
+        }
+      } else {
+        connected.classList.add('hidden');
+        disconnected.classList.remove('hidden');
+      }
+    }
+
+    async function connectGoogle() {
+      hideGoogleFeedback();
+      const btn = document.getElementById('googleConnectBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Conectando...'; }
+      try {
+        const token = await requestGoogleAccessToken('consent');
+        if (!token) {
+          showGoogleFeedback('Não foi possível conectar com o Google. Verifique a conexão e toque em "Conectar com Google" novamente.');
+          return;
+        }
+        try {
+          const info = await fetchGoogleUserInfo(token);
+          saveGoogleAccount(info);
+        } catch { /* nome/e-mail são só exibição: segue sem eles */ }
+        updateGoogleAccountUI();
+        showToast('Conta Google conectada. Importando suas inscrições...');
+        await importSubscriptionsFromGoogle();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Conectar com Google'; }
+      }
+    }
+
+    async function disconnectGoogle() {
+      const saved = loadGoogleToken();
+      clearGoogleToken();
+      try { localStorage.removeItem(STORAGE_KEYS.GOOGLE_ACCOUNT); } catch {}
+      if (saved && saved.token) {
+        // Revoga o acesso no Google; se falhar (offline), o token local
+        // já foi apagado, então o app mesmo assim fica desconectado.
+        try {
+          await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(saved.token), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+          });
+        } catch {}
+      }
+      hideGoogleFeedback();
+      updateGoogleAccountUI();
+      showToast('Conta Google desconectada.');
+    }
+
+    // Busca TODAS as inscrições do usuário logado (paginado, 50 por vez).
+    // Devolve [{name, handle:'', channelId}] — o título vem da API; o
+    // @handle não vem na resposta, mas o app trabalha com channelId.
+    async function fetchGoogleSubscriptions(token) {
+      const all = [];
+      let pageToken = '';
+      do {
+        const url = 'https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50'
+          + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+        const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+        if (res.status === 401) {
+          const err = new Error('Sessão expirada (401)');
+          err.status = 401;
+          throw err;
+        }
+        if (!res.ok) {
+          const err = new Error('YouTube API HTTP ' + res.status);
+          err.status = res.status;
+          throw err;
+        }
+        const data = await res.json();
+        (data.items || []).forEach((item) => {
+          const cid = item && item.snippet && item.snippet.resourceId && item.snippet.resourceId.channelId;
+          const title = item && item.snippet && item.snippet.title;
+          if (isValidChannelId(cid) && !all.some((a) => a.channelId === cid)) {
+            all.push({ name: title || cid, handle: '', channelId: cid });
+          }
+        });
+        pageToken = (data && data.nextPageToken) || '';
+      } while (pageToken);
+      return all;
+    }
+
+    // Importa (primeira vez) ou ressincroniza as inscrições: adiciona os
+    // canais novos, conta quantos já estavam, grava a hora da sincronização
+    // e dispara o sync do feed para os canais novos. NUNCA remove canais.
+    async function importSubscriptionsFromGoogle() {
+      hideGoogleFeedback();
+      const btn = document.getElementById('googleResyncBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Sincronizando...'; }
+      try {
+        const token = await getValidGoogleToken();
+        if (!token) {
+          updateGoogleAccountUI();
+          showGoogleFeedback('Sua sessão com o Google expirou. Toque em "Conectar com Google" novamente.');
+          return;
+        }
+        const subs = await fetchGoogleSubscriptions(token);
+        let added = 0;
+        let already = 0;
+        subs.forEach((sub) => {
+          if (channels.some((c) => c.channelId === sub.channelId)) {
+            already++;
+          } else {
+            channels.push(sub);
+            added++;
+          }
+        });
+        if (added > 0) {
+          saveChannels();
+          renderChannelsList();
+        }
+        try { localStorage.setItem(STORAGE_KEYS.GOOGLE_LAST_SYNC, String(Date.now())); } catch {}
+        updateGoogleAccountUI();
+        showGoogleFeedback(added + ' canais novos importados, ' + already + ' já estavam no app.', 'ok');
+        showToast(added + ' canais novos importados, ' + already + ' já estavam no app.');
+        if (added > 0) syncAllFeeds(false);
+      } catch (err) {
+        if (err && err.status === 401) {
+          clearGoogleToken();
+          updateGoogleAccountUI();
+          showGoogleFeedback('Sua sessão com o Google expirou. Toque em "Conectar com Google" novamente.');
+        } else if (err && err.status === 403) {
+          showGoogleFeedback('O YouTube recusou o acesso (erro 403). Verifique se a API YouTube Data v3 está ativada no projeto do Google Cloud e se o client ID está correto — veja o README.');
+        } else {
+          showGoogleFeedback('Não foi possível importar as inscrições agora (' + (err && err.message ? err.message : 'erro de rede') + '). Verifique a conexão e toque em "Ressincronizar inscrições".');
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Ressincronizar inscrições'; }
+      }
+    }
+
+    async function resyncSubscriptions() {
+      await importSubscriptionsFromGoogle();
     }
 
     // =========================================================================
@@ -1644,65 +1956,6 @@
       `).join('');
     }
 
-    function handleTakeoutImport(event) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const content = String(e.target?.result || '');
-        const imported = [];
-
-        if (file.name.endsWith('.xml') || file.name.endsWith('.opml') || content.trim().startsWith('<')) {
-          const doc = new DOMParser().parseFromString(content, 'application/xml');
-          doc.querySelectorAll('outline[xmlUrl]').forEach(node => {
-            const xmlUrl = node.getAttribute('xmlUrl') || '';
-            const match = xmlUrl.match(/channel_id=(UC[a-zA-Z0-9_-]{22})/);
-            const title = node.getAttribute('title') || node.getAttribute('text') || '';
-            if (match) {
-              imported.push({ name: title || match[1], handle: '', channelId: match[1] });
-            }
-          });
-        } else {
-          // Parse Google Takeout subscriptions.csv
-          const lines = content.split(/\r?\n/).filter(Boolean);
-          lines.forEach((line, idx) => {
-            if (idx === 0 && line.toLowerCase().includes('channel id')) return;
-            const cols = line.split(',');
-            const cid = (cols[0] || '').replace(/"/g, '').trim();
-            const title = (cols[2] || cols[1] || '').replace(/"/g, '').trim();
-            if (isValidChannelId(cid)) {
-              imported.push({ name: title || cid, handle: '', channelId: cid });
-            }
-          });
-        }
-
-        let addedCount = 0;
-        imported.forEach(item => {
-          if (!channels.some(c => c.channelId === item.channelId)) {
-            channels.push(item);
-            addedCount++;
-          }
-        });
-
-        const resultBox = document.getElementById('importResultBox');
-        resultBox.classList.remove('hidden');
-
-        if (addedCount > 0) {
-          saveChannels();
-          renderChannelsList();
-          resultBox.className = 'p-3.5 rounded-xl text-xs border bg-emerald-950/40 border-emerald-700/60 text-emerald-300';
-          resultBox.textContent = `${addedCount} novo(s) canal(is) importado(s) com sucesso! Sincronizando feeds...`;
-          syncAllFeeds(false);
-        } else {
-          resultBox.className = 'p-3.5 rounded-xl text-xs border bg-amber-950/40 border-amber-700/60 text-amber-300';
-          resultBox.textContent = 'Nenhum canal novo encontrado (os canais do arquivo já estavam cadastrados ou o formato não foi reconhecido).';
-        }
-      };
-      reader.readAsText(file);
-    }
-
-
     // =========================================================================
     // 7b. MEDIA SESSION (tela de bloqueio) & MINI PLAYER FLUTUANTE
     // =========================================================================
@@ -1798,7 +2051,7 @@
     // 8. NAVIGATION & HELPERS
     // =========================================================================
     function switchTab(tabName) {
-      ['feed', 'channels', 'import', 'queue'].forEach(name => {
+      ['feed', 'channels', 'queue'].forEach(name => {
         const view = document.getElementById(`view-${name}`);
         const btn = document.getElementById(`tab-${name}`);
         if (name === tabName) {

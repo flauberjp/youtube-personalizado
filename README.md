@@ -66,6 +66,67 @@ cai. Corrigido:
 - Service worker com cache `yt-personalizado-v3`, para os telefones
   baixarem o código novo (o snapshot entra no cache do app).
 
+## Login com Google e importação de inscrições (2026-12-04)
+
+O Google Takeout não funcionou bem para trazer as inscrições (as
+exportações vieram sem o `subscriptions.csv`), então a aba **Importar**
+foi removida e substituída por login direto: na aba **Canais**, seção
+**Conta Google**, o botão **Conectar com Google** abre o login do Google
+dentro do app e pede permissão só para **ler as inscrições do YouTube**
+(escopo `youtube.readonly`). O app chama a API do YouTube
+(`subscriptions.list`, `mine=true`, paginado) direto do navegador e
+importa todos os canais de uma vez. O botão **Ressincronizar inscrições**
+refaz a busca depois — quando o usuário se inscrever num canal novo no
+YouTube, ele entra sozinho no app na próxima ressincronização.
+
+- **Sem servidor:** não há backend. O token de acesso fica guardado só
+  no navegador do usuário (`localStorage`, chave `ytp_google_token_v1`)
+  e só é enviado para `googleapis.com`. O botão **Desconectar** apaga o
+  token local e revoga o acesso no Google.
+- **A ressincronização só adiciona canais.** Canais que o usuário deixou
+  de seguir no YouTube continuam no app — ele remove manualmente na aba
+  Canais, se quiser.
+- **O token expira em 1 hora.** O app tenta renovar silenciosamente
+  enquanto a sessão do Google estiver ativa; se não conseguir, pede para
+  conectar de novo.
+- **Cota da API:** cada página de inscrições custa 1 unidade de cota
+  (`subscriptions.list`); a cota padrão é 10.000 unidades/dia — folgada
+  para uso pessoal.
+
+### Criar o client ID (falta fazer — sem ele o botão não funciona)
+
+O botão mostra uma mensagem de configuração até `GOOGLE_CLIENT_ID`
+(no topo do script principal de `index.html`) receber o ID. Passos
+gratuitos, ~10 min, na conta do usuário):
+
+1. Acesse [console.cloud.google.com](https://console.cloud.google.com/)
+   e crie um projeto (ex.: "YouTube Personalizado").
+2. No menu **APIs e serviços > Biblioteca**, ative a
+   **YouTube Data API v3**.
+3. Em **APIs e serviços > Tela de consentimento OAuth**: tipo de usuário
+   **Externo**, preencha o nome do app e o e-mail. Em **Usuários de
+   teste**, adicione o próprio e-mail do usuário
+   (flauberjp@gmail.com). App pessoal não precisa de verificação do
+   Google — a tela de login vai mostrar um aviso de "app não verificado",
+   é só continuar.
+4. Em **APIs e serviços > Credenciais > Criar credenciais > ID do
+   cliente OAuth**, tipo **Aplicativo da Web**. Em **Origens JavaScript
+   autorizadas** adicione `https://flauberjp.github.io`. Não precisa de
+   URI de redirecionamento (o app usa o fluxo por token do Google
+   Identity Services, sem segredo). Copie o **ID do cliente** gerado.
+5. Em `index.html`, cole o ID em `GOOGLE_CLIENT_ID` e publique de novo
+   (service worker com cache `yt-personalizado-v8`).
+
+### Como testar (depois do client ID)
+
+1. Abra o app, aba **Canais**, toque em **Conectar com Google** e
+   autorize o acesso somente de leitura às inscrições.
+2. O app deve mostrar "X canais novos importados, Y já estavam no app"
+   — os 21 canais atuais já estão lá, então o esperado é "0 novos, 21
+   já estavam" (ou mais, se a conta tiver outros canais).
+3. Inscreva-se num canal novo no YouTube, volte ao app e toque em
+   **Ressincronizar inscrições** — o canal novo deve aparecer na lista.
+
 ## O que o app faz
 
 - **Feed só dos inscritos, sem algoritmo:** os vídeos vêm dos feeds RSS
@@ -93,10 +154,14 @@ cai. Corrigido:
 - **Erro de embed bloqueado:** quando o canal bloqueia a reprodução
   incorporada, aparece um aviso com **Assistir no YouTube** e o app pula
   sozinho para o próximo da fila em ~6 segundos.
-- **Importar inscrições:** aba **Importar** com o passo a passo do Google
-  Takeout — aceita `subscriptions.csv` e `subscription_manager.xml` (OPML).
-  Também dá para adicionar canais um por um na aba **Canais**, colando
-  `@handle`, URL ou ID `UC...`, e restaurar os 21 canais padrão.
+- **Importar inscrições com login do Google:** na aba **Canais**, seção
+  **Conta Google** — botão **Conectar com Google** importa todas as suas
+  inscrições do YouTube de uma só vez (só leitura, sem servidor) e o botão
+  **Ressincronizar inscrições** busca os canais novos depois. A
+  ressincronização só adiciona canais; nada é removido sozinho. A aba
+  **Importar** do Google Takeout foi removida. Também dá para adicionar
+  canais um por um na aba **Canais**, colando `@handle`, URL ou ID `UC...`,
+  e restaurar os 21 canais padrão.
 - **Datas relativas:** "há 2 h", "há 3 d" em cada vídeo.
 - **Mini player flutuante (dentro do app):** o botão ⤢ no player solta o
   player como uma janelinha flutuante; arraste pelo próprio botão ⤢ para
