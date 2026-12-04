@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yt-personalizado-v10';
+const CACHE_NAME = 'yt-personalizado-v11';
 const APP_SHELL = [
   './',
   './index.html',
