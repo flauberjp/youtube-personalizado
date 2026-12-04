@@ -48,6 +48,18 @@
       animation: fadeInSlide 0.25s ease-out forwards;
     }
 
+    /* Caixa de instalação (sempre visível, como no Alongamento):
+       o botão "−"/"+" minimiza para uma barrinha, sem esconder tudo. */
+    #installBox.collapsed #installBody { display: none; }
+    #installCollapseBtn {
+      width: 44px; height: 44px; flex: none;
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 0.5rem; font-size: 1.25rem; line-height: 1;
+      color: #d4d4d8; background: #27272a; border: 1px solid #3f3f46;
+    }
+    #installCollapseBtn:hover { background: #3f3f46; }
+    #installBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
     /* Mini player flutuante (dentro do app): arrastar pelo botão ⤢ */
     #bottomPlayerBar.floating-player {
       top: 80px !important;
@@ -135,6 +147,29 @@
       <span id="autoSyncBadge" class="text-[11px] text-zinc-500 whitespace-nowrap">Sync diário automático ativo</span>
     </div>
   </div>
+
+  <!-- Caixa de instalação: SEMPRE visível (nunca escondida por padrão),
+       exceto quando o app já está instalado. Mesmo padrão do Alongamento:
+       se o beforeinstallprompt não disparar, o botão fica desativado e o
+       texto explica como instalar manualmente. -->
+  <section id="installBox" class="max-w-7xl w-full mx-auto px-4 pt-4" aria-label="Instalar o aplicativo">
+    <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-base leading-none shrink-0" aria-hidden="true">⬇</span>
+        <p class="font-semibold text-white flex-1 min-w-0 truncate">Instalar no telefone</p>
+        <button type="button" id="installCollapseBtn" aria-label="Minimizar a seção de instalação" aria-expanded="true" aria-controls="installBody">−</button>
+      </div>
+      <div id="installBody" class="mt-3">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div class="flex-1">
+            <p id="installText" class="text-xs text-zinc-400">Instale o app para abrir direto da tela de início, sem abrir o navegador.</p>
+            <p id="installManual" class="text-xs text-zinc-400 mt-1">No Chrome: menu <strong class="text-zinc-200">⋮</strong> &gt; <strong class="text-zinc-200">Instalar app</strong> / <strong class="text-zinc-200">Adicionar à tela inicial</strong>. No iPhone ou iPad: toque em <strong class="text-zinc-200">Compartilhar</strong> e depois em <strong class="text-zinc-200">“Adicionar à Tela de Início”</strong>.</p>
+          </div>
+          <button type="button" id="installBtn" disabled class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition shrink-0 min-h-[44px]">Instalar app</button>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <!-- Main Content -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5 pb-36">
@@ -407,6 +442,8 @@
       renderQueue();
       updateBadges();
       setupMediaSessionHandlers();
+      updateInstallBox();
+      applyInstallCollapsed(loadInstallCollapsed());
 
       if (videos.length === 0) {
         // Sem cache: carrega o snapshot embutido para o feed nunca ficar
@@ -442,23 +479,95 @@
       }
     }
 
+    /* PWA: instalação — mesmo padrão do Alongamento a Cada Hora.
+       A caixa de instalação é SEMPRE visível (nunca escondida), exceto
+       quando o app já está instalado. Sem o evento beforeinstallprompt,
+       o botão fica desativado e o texto explica como instalar manualmente
+       — assim a caixa aparece mesmo quando o evento nunca dispara. */
+    let isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+      || (typeof navigator.standalone === 'boolean' && navigator.standalone);
+
+    function updateInstallBox() {
+      const box = document.getElementById('installBox');
+      if (!box) return;
+      if (isStandalone) { box.hidden = true; return; }
+      box.hidden = false;
+      const btn = document.getElementById('installBtn');
+      if (btn) btn.disabled = !deferredInstallPrompt;
+      const headerBtn = document.getElementById('installPwaBtn');
+      if (headerBtn) {
+        if (deferredInstallPrompt) {
+          headerBtn.classList.remove('hidden');
+          headerBtn.classList.add('inline-flex');
+        } else {
+          headerBtn.classList.add('hidden');
+          headerBtn.classList.remove('inline-flex');
+        }
+      }
+    }
+
+    /* Caixa de instalação retrátil: o botão "−" / "+" no canto superior
+       direito minimiza a caixa para uma barrinha (ícone + título + botão),
+       sem escondê-la por completo. O estado fica salvo no localStorage e
+       vale entre recarregamentos. Só some de vez quando o app já está
+       instalado — aí updateInstallBox() esconde a caixa inteira. */
+    const INSTALL_COLLAPSED_KEY = 'ytp-install-collapsed-v1';
+    function loadInstallCollapsed() {
+      try { return localStorage.getItem(INSTALL_COLLAPSED_KEY) === '1'; } catch (e) { return false; }
+    }
+    function saveInstallCollapsed(collapsed) {
+      try { localStorage.setItem(INSTALL_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* ignora */ }
+    }
+    function applyInstallCollapsed(collapsed) {
+      try {
+        const box = document.getElementById('installBox');
+        const btn = document.getElementById('installCollapseBtn');
+        if (!box || !btn) return;
+        box.classList.toggle('collapsed', !!collapsed);
+        btn.setAttribute('aria-expanded', String(!collapsed));
+        btn.setAttribute('aria-label', collapsed ? 'Expandir a seção de instalação' : 'Minimizar a seção de instalação');
+        btn.textContent = collapsed ? '+' : '−';
+      } catch (e) { /* ignora: a caixa continua visível e expandida */ }
+    }
+
+    async function promptInstall() {
+      if (!deferredInstallPrompt) return;
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      try {
+        promptEvent.prompt();
+        if (promptEvent.userChoice) await promptEvent.userChoice;
+      } catch (e) { /* ignora */ }
+      updateInstallBox();
+    }
+
+    async function triggerPwaInstall() {
+      await promptInstall();
+    }
+
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
-      const btn = document.getElementById('installPwaBtn');
-      btn.classList.remove('hidden');
-      btn.classList.add('inline-flex');
+      updateInstallBox();
     });
 
-    async function triggerPwaInstall() {
-      if (!deferredInstallPrompt) return;
-      deferredInstallPrompt.prompt();
-      const { outcome } = await deferredInstallPrompt.userChoice;
-      if (outcome === 'accepted') {
-        document.getElementById('installPwaBtn').classList.add('hidden');
-      }
+    window.addEventListener('appinstalled', () => {
       deferredInstallPrompt = null;
-    }
+      isStandalone = true;
+      updateInstallBox();
+    });
+
+    document.getElementById('installCollapseBtn').addEventListener('click', () => {
+      const box = document.getElementById('installBox');
+      if (!box) return;
+      const collapsed = !box.classList.contains('collapsed');
+      applyInstallCollapsed(collapsed);
+      saveInstallCollapsed(collapsed);
+    });
+
+    document.getElementById('installBtn').addEventListener('click', () => {
+      promptInstall();
+    });
 
     function loadStateFromStorage() {
       try {

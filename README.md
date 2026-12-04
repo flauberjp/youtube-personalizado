@@ -122,10 +122,20 @@ Depois abra `http://localhost:8000/` no navegador.
 ### Android (Chrome)
 
 1. Abra o site (por exemplo, no GitHub Pages) no Chrome.
-2. Toque no menu **⋮** e depois em **Instalar app** ou
-   **Adicionar à tela inicial**. O botão **Instalar App** no topo do app
-   também aparece quando o navegador oferece a instalação.
-3. Confirme. O app abre em tela cheia, como um aplicativo instalado.
+2. Logo abaixo do topo do app há sempre uma caixa **"Instalar no
+   telefone"** — ela nunca fica escondida. Toque em **Instalar app**
+   nela (o botão só fica ativo quando o navegador oferece a
+   instalação; se ele estiver desativado, use o passo manual abaixo).
+   O botão **Instalar App** no topo do app também aparece quando o
+   navegador oferece a instalação.
+3. Se o botão estiver desativado, instale manualmente: toque no menu
+   **⋮** e depois em **Instalar app** ou **Adicionar à tela inicial**.
+4. Confirme. O app abre em tela cheia, como um aplicativo instalado.
+
+A caixa pode ser minimizada com o botão **−** no canto superior
+direito dela — ela vira uma barrinha ("Instalar no telefone" + **+**),
+sem sumir por completo, e o estado fica salvo no navegador. Quando o
+app já está instalado, a caixa some sozinha.
 
 ### iPhone / iPad (Safari)
 
