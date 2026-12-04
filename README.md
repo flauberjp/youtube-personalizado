@@ -138,9 +138,12 @@ sem sumir por completo, e o estado fica salvo no navegador. Quando o
 app já está instalado, a caixa some sozinha.
 
 No canto superior direito da tela há um selo triangular vermelho com a
-versão do app (por exemplo, **V5**), sempre visível acima de tudo, sem
+versão do app (por exemplo, **V6**), sempre visível acima de tudo, sem
 bloquear nenhum toque — ele serve só para confirmar qual versão está
 rodando no telefone.
+
+O ícone do app traz a palavra **"My"** em branco e negrito um pouco acima
+do triângulo de play, para diferenciar o app do YouTube original.
 
 ### iPhone / iPad (Safari)
 
