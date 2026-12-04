@@ -71,8 +71,11 @@
 
     /* Link do GitHub: triângulozinho igual ao selo de versão, no canto
        inferior esquerdo, acima da barra do player (que é fixa no rodapé).
-       Não cobre nenhum controle do player. */
-    #githubBadge { position: fixed; left: 0; bottom: 64px; z-index: 9999; line-height: 0; opacity: .85; }
+       Quando o player vira mini player flutuante, o rodapé fica livre e
+       o triângulo desce para o canto mesmo (classe .at-bottom, ligada
+       junto com o modo flutuante). Não cobre nenhum controle do player. */
+    #githubBadge { position: fixed; left: 0; bottom: 64px; z-index: 9999; line-height: 0; opacity: .85; transition: bottom .25s ease; }
+    #githubBadge.at-bottom { bottom: 0; }
     #githubBadge:hover { opacity: 1; }
 
     /* Mini player flutuante (dentro do app): arrastar pelo botão ⤢ */
@@ -97,7 +100,7 @@
   <div id="versionBadge" aria-label="Versão do aplicativo">
     <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
       <polygon points="0,0 34,0 34,34" fill="#dc2626" fill-opacity="0.85" />
-      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V11</text>
+      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V12</text>
     </svg>
   </div>
 
@@ -412,7 +415,7 @@
     // Versão do app — fonte única da verdade: o selo do canto superior
     // direito ("V" + APP_VERSION) e o cache do service worker (sw.js)
     // devem ser mudados juntos a cada publicação.
-    const APP_VERSION = "11";
+    const APP_VERSION = "12";
 
     // =========================================================================
     // LOGIN COM GOOGLE — client ID OAuth (configuração obrigatória)
@@ -2011,6 +2014,11 @@
       const bar = document.getElementById('bottomPlayerBar');
       const btn = document.getElementById('floatToggleBtn');
       isFloating = !isFloating;
+      /* O triângulo do GitHub desce para o canto da tela quando o player
+         flutua (o rodapé fica livre) e volta para cima da barra quando o
+         player volta para o rodapé. */
+      const gh = document.getElementById('githubBadge');
+      if (gh) gh.classList.toggle('at-bottom', isFloating);
       if (isFloating) {
         if (!isPlayerExpanded) togglePlayerExpand(true);
         bar.classList.add('floating-player');
