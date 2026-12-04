@@ -82,10 +82,10 @@ login e como o app usa os dados do YouTube. Esse passo ainda não foi feito.
 
 ## Status
 
-- **2026-12-04:** branding configurado e páginas de privacidade e termos
-  publicadas no GitHub Pages. Publicação do aplicativo no console em
-  andamento — atualizar esta linha quando o botão **Publicar aplicativo**
-  for confirmado.
+- **2026-12-04:** branding configurado, páginas de privacidade e termos
+  publicadas no GitHub Pages e aplicativo publicado no console
+  (status de publicação: Produção). Qualquer pessoa com conta Google já
+  pode entrar no app.
 
 ## Links
 
