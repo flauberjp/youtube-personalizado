@@ -61,6 +61,10 @@
     #installCollapseBtn:hover { background: #3f3f46; }
     #installBtn:disabled { opacity: 0.45; cursor: not-allowed; }
 
+    /* Selo de versão: triângulo discreto no canto superior direito,
+       flutuando acima de tudo; nunca bloqueia toques no conteúdo. */
+    #versionBadge { position: fixed; top: 0; right: 0; z-index: 9999; pointer-events: none; line-height: 0; }
+
     /* Mini player flutuante (dentro do app): arrastar pelo botão ⤢ */
     #bottomPlayerBar.floating-player {
       top: 80px !important;
@@ -78,6 +82,14 @@
   </style>
 </head>
 <body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col selection:bg-red-600 selection:text-white">
+
+  <!-- Selo de versão (canto superior direito, acima de tudo) -->
+  <div id="versionBadge" aria-label="Versão do aplicativo">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <polygon points="0,0 34,0 34,34" fill="#dc2626" fill-opacity="0.85" />
+      <text id="versionBadgeText" x="24" y="14" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="system-ui, sans-serif">V5</text>
+    </svg>
+  </div>
 
   <!-- Top Header -->
   <header class="sticky top-0 z-30 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80">
@@ -381,6 +393,11 @@
   <script src="https://www.youtube.com/iframe_api" referrerpolicy="strict-origin-when-cross-origin"></script>
 
   <script>
+    // Versão do app — fonte única da verdade: o selo do canto superior
+    // direito ("V" + APP_VERSION) e o cache do service worker (sw.js)
+    // devem ser mudados juntos a cada publicação.
+    const APP_VERSION = "5";
+
     // =========================================================================
     // 1. DEFAULT 21 CHANNELS
     // =========================================================================
@@ -435,8 +452,15 @@
     // =========================================================================
     // 2. INITIALIZATION & PWA SERVICE WORKER
     // =========================================================================
+    // Escreve a versão no selo do canto superior direito.
+    function showAppVersion() {
+      var el = document.getElementById('versionBadgeText');
+      if (el) el.textContent = 'V' + APP_VERSION;
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
       registerServiceWorker();
+      showAppVersion();
       loadStateFromStorage();
       renderChannelsList();
       updateChannelFilterDropdown();

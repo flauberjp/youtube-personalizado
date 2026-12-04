@@ -137,6 +137,11 @@ direito dela — ela vira uma barrinha ("Instalar no telefone" + **+**),
 sem sumir por completo, e o estado fica salvo no navegador. Quando o
 app já está instalado, a caixa some sozinha.
 
+No canto superior direito da tela há um selo triangular vermelho com a
+versão do app (por exemplo, **V5**), sempre visível acima de tudo, sem
+bloquear nenhum toque — ele serve só para confirmar qual versão está
+rodando no telefone.
+
 ### iPhone / iPad (Safari)
 
 1. Abra o site no Safari.
