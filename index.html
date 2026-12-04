@@ -172,6 +172,14 @@
         </div>
       </div>
 
+      <!-- Sync Error Banner: falha de atualização NUNCA apaga o feed antigo.
+           Mostra o erro na tela (não só no console) e mantém os vídeos em cache. -->
+      <div id="syncErrorBanner" class="hidden bg-amber-950/50 border border-amber-700/60 rounded-xl p-3 flex items-start gap-2">
+        <span class="text-amber-400 font-bold shrink-0" aria-hidden="true">!</span>
+        <p id="syncErrorText" class="text-xs text-amber-200 flex-1"></p>
+        <button onclick="hideSyncError()" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs shrink-0" title="Fechar aviso">✕</button>
+      </div>
+
       <!-- Empty State -->
       <div id="feedEmptyState" class="hidden text-center py-14 bg-zinc-900/40 rounded-2xl border border-zinc-800/80 px-4">
         <p class="text-zinc-300 font-medium">Nenhum vídeo encontrado</p>
@@ -479,31 +487,89 @@
       updateBadges();
     }
 
+    // Banner de erro de sincronização (visível na tela, não só no console).
+    function showSyncError(msg) {
+      const banner = document.getElementById('syncErrorBanner');
+      const text = document.getElementById('syncErrorText');
+      if (!banner || !text) return;
+      text.textContent = msg;
+      banner.classList.remove('hidden');
+    }
+
+    function hideSyncError() {
+      const banner = document.getElementById('syncErrorBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
     // =========================================================================
     // 3. CORS-RESILIENT FETCH & HANDLE RESOLVER
     // =========================================================================
+    // Proxies testados ao vivo em 2026-12-04 (feed RSS do TED):
+    // - direto: HTTP 200, mas SEM Access-Control-Allow-Origin -> o navegador
+    //   bloqueia por CORS. Tentado primeiro mesmo assim (falha rápido); se um
+    //   dia o YouTube liberar CORS, passa a funcionar sem proxy.
+    // - api.allorigins.win/raw: funcionou na checagem do navegador, mas deu
+    //   timeout (15 s) duas vezes a partir desta VM -> instável, mantido.
+    // - api.allorigins.win/get: HTTP 200 uma vez (36 KB em 3,3 s) e timeout
+    //   na repetição -> instável, mantido como 2ª tentativa (resposta JSON
+    //   com o XML dentro de "contents").
+    // REMOVIDOS em 2026-12-04 por estarem mortos: corsproxy.io (403, exige
+    // API key), api.codetabs.com (timeout 522), api.cors.lol (429 rate
+    // limit), corsproxy.com (401), cors.eu.org (403), proxy.cors.sh (sem
+    // chave), proxy.corsfix.com (400, exige Origin de navegador), corsproxy.org
+    // (devolve a própria página inicial, não o RSS). Só o allorigins
+    // devolveu o RSS de verdade nos testes — por isso a proteção do cache
+    // (nunca apagar o feed numa sincronização falhada) é o que realmente
+    // protege o usuário quando o proxy cai.
     async function fetchTextWithFallback(targetUrl) {
-      const proxies = [
-        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
-        (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
-        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+      const isRss = targetUrl.includes('feeds/videos.xml');
+      const attempts = [
+        { name: 'direto', make: (u) => u, json: false },
+        { name: 'allorigins-raw', make: (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`, json: false },
+        { name: 'allorigins-get', make: (u) => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`, json: true }
       ];
 
-      for (const makeProxy of proxies) {
+      let lastError = null;
+      for (const attempt of attempts) {
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 9000);
-          const res = await fetch(makeProxy(targetUrl), { signal: controller.signal });
-          clearTimeout(timer);
-          if (res.ok) {
-            const text = await res.text();
-            if (text && text.length > 80) return text;
+          let res;
+          try {
+            res = await fetch(attempt.make(targetUrl), { signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
           }
-        } catch {
-          // Try next proxy
+          if (!res.ok) {
+            lastError = new Error(attempt.name + ' HTTP ' + res.status);
+            continue;
+          }
+          let text = await res.text();
+          if (attempt.json) {
+            try {
+              const data = JSON.parse(text);
+              text = data && data.contents ? String(data.contents) : '';
+            } catch {
+              text = '';
+            }
+          }
+          if (!text || text.length <= 80) {
+            lastError = new Error(attempt.name + ' resposta vazia');
+            continue;
+          }
+          // Um proxy que devolve a própria página inicial (e não o RSS) não
+          // pode passar por sucesso: exige o XML do feed.
+          if (isRss && !text.includes('<feed')) {
+            lastError = new Error(attempt.name + ' não devolveu RSS');
+            continue;
+          }
+          return text;
+        } catch (err) {
+          lastError = err;
+          console.warn('[proxy] ' + attempt.name + ' falhou:', err && err.message ? err.message : err);
         }
       }
-      throw new Error('Falha ao buscar recurso externo');
+      throw new Error('Falha ao buscar recurso externo (' + (lastError && lastError.message ? lastError.message : 'sem resposta') + ')');
     }
 
     function isValidChannelId(id) {
@@ -574,9 +640,12 @@
       }).filter(v => v.videoId);
     }
 
+    // Devolve os vídeos do canal. LANÇA erro quando não consegue buscar
+    // (proxy/rede/ID) — nunca devolve [] silencioso, para o sync saber que
+    // o canal FALHOU e não apagar o cache nem contar como sucesso.
     async function fetchSingleChannelRss(channelObj) {
       let cid = await resolveChannelId(channelObj);
-      if (!cid) return [];
+      if (!cid) throw new Error('Não foi possível resolver o canal ' + (channelObj.name || ''));
 
       const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${cid}`;
       try {
@@ -587,7 +656,7 @@
           saveChannels();
         }
         return parsed;
-      } catch {
+      } catch (err) {
         // Retry resolving handle once in case stored channelId became stale
         if (channelObj.handle) {
           channelObj.channelId = '';
@@ -597,13 +666,20 @@
             return parseRssXml(xmlRetry, channelObj.name, cid);
           }
         }
-        return [];
+        throw new Error('Falha ao buscar RSS de ' + (channelObj.name || channelObj.handle || cid) + ': ' + (err && err.message ? err.message : err));
       }
     }
 
+    // NUNCA apaga o cache numa sincronização falhada (correção 2026-12-04):
+    // o botão "Atualizar" NÃO limpa o feed nem a lista de vídeos no início.
+    // Os vídeos novos são fundidos à lista antiga (deduplicados por videoId)
+    // e o cache só é gravado com vídeos de verdade. Se todos os canais
+    // falharem, o feed antigo continua na tela e um erro visível aparece.
+    // LAST_SYNC só avança quando pelo menos 1 canal teve sucesso.
     async function syncAllFeeds(manualReset = false) {
       if (isSyncing) return;
       isSyncing = true;
+      hideSyncError();
 
       const refreshIcon = document.getElementById('refreshIcon');
       const progressBanner = document.getElementById('syncProgressBanner');
@@ -614,15 +690,17 @@
       refreshIcon.classList.add('animate-spin');
       progressBanner.classList.remove('hidden');
 
-      if (manualReset) {
-        videos = [];
-        renderedVideoIds.clear();
-        document.getElementById('videoGrid').innerHTML = '';
-        document.getElementById('feedEmptyState').classList.add('hidden');
-      }
+      // manualReset era usado para zerar o feed antes de sincronizar — removido
+      // de propósito: limpar a tela é o que apagava os vídeos do usuário
+      // quando o proxy falhava. O feed antigo fica visível durante o sync.
+      const lastSyncBefore = Number(localStorage.getItem(STORAGE_KEYS.LAST_SYNC) || 0);
 
       const total = channels.length;
       let completed = 0;
+      let succeeded = 0;
+      let failed = 0;
+      const failedNames = [];
+      let fetchedTotal = 0;
       let loadedVideosCount = videos.length;
       let cursor = 0;
       const concurrency = 4;
@@ -634,7 +712,17 @@
         while (cursor < channels.length) {
           const idx = cursor++;
           const ch = channels[idx];
-          const channelVideos = await fetchSingleChannelRss(ch);
+          let channelVideos = [];
+          try {
+            channelVideos = await fetchSingleChannelRss(ch);
+            succeeded++;
+            fetchedTotal += channelVideos.length;
+          } catch (err) {
+            failed++;
+            failedNames.push(ch.name);
+            console.warn('[RSS] ' + ch.name + ' falhou:', err && err.message ? err.message : err);
+            channelVideos = [];
+          }
 
           // Sort chronologically within this channel's batch
           channelVideos.sort((a, b) => b.timestamp - a.timestamp);
@@ -652,6 +740,7 @@
 
           if (freshVideos.length > 0) {
             sortVideosChronologically();
+            videos = videos.slice(0, 600);
             renderFeedSorted();
             loadedVideosCount = videos.length;
             saveVideos();
@@ -660,23 +749,42 @@
           completed++;
           const pct = Math.round((completed / Math.max(total, 1)) * 100);
           progressBar.style.width = `${pct}%`;
-          progressText.textContent = `Sincronizando: ${completed}/${total} canais lidos • ${loadedVideosCount} vídeos carregados`;
+          progressText.textContent = `Sincronizando: ${completed}/${total} canais lidos${failed > 0 ? ' • ' + failed + ' falharam' : ''} • ${loadedVideosCount} vídeos carregados`;
           statusText.textContent = `Sincronizando ${completed}/${total} canais...`;
         }
       }
 
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
-      localStorage.setItem(STORAGE_KEYS.LAST_SYNC, String(Date.now()));
+      // LAST_SYNC só avança com pelo menos 1 canal com sucesso — uma
+      // sincronização 100% falhada não pode fingir que atualizou hoje.
+      if (succeeded > 0) {
+        localStorage.setItem(STORAGE_KEYS.LAST_SYNC, String(Date.now()));
+      }
       isSyncing = false;
       refreshIcon.classList.remove('animate-spin');
       progressBanner.classList.add('hidden');
 
       const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      statusText.textContent = `Sincronizado às ${timeStr} • ${videos.length} vídeos de ${channels.length} canais`;
+      const lastOkStr = lastSyncBefore
+        ? new Date(lastSyncBefore).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        : null;
 
       if (videos.length === 0) {
+        // Falha total e sem cache: não há nada para mostrar.
+        showSyncError('Não foi possível atualizar os vídeos agora — a conexão com o YouTube falhou. Verifique a internet e toque em Atualizar novamente.');
+        statusText.textContent = 'Não foi possível atualizar agora • nenhum vídeo disponível';
         document.getElementById('feedEmptyState').classList.remove('hidden');
+      } else if (failed > 0) {
+        // Falha parcial: o feed antigo (mais os vídeos novos que chegaram)
+        // continua na tela; o erro diz quais canais falharam.
+        const shown = failedNames.slice(0, 3).join(', ') + (failedNames.length > 3 ? '…' : '');
+        const when = succeeded > 0 ? timeStr : (lastOkStr || timeStr);
+        showSyncError(`Não foi possível atualizar ${failed} de ${total} canais (${shown}). Mostrando os vídeos de ${when} — toque em Atualizar para tentar de novo.`);
+        statusText.textContent = `Atualizado parcialmente às ${timeStr} • ${videos.length} vídeos • ${failed} canais falharam`;
+        showToast(`Atualização parcial: ${failed} canais falharam. Feed antigo mantido.`);
+      } else {
+        statusText.textContent = `Sincronizado às ${timeStr} • ${videos.length} vídeos de ${channels.length} canais`;
       }
       renderChannelsList();
     }
@@ -1099,7 +1207,16 @@
       }
 
       candidate.channelId = resolvedId;
-      const newVideos = await fetchSingleChannelRss(candidate);
+      // A busca do RSS pode falhar (proxy/rede) — o canal mesmo assim é
+      // adicionado e o usuário é avisado, em vez de o formulário travar.
+      let newVideos = [];
+      let fetchFailed = false;
+      try {
+        newVideos = await fetchSingleChannelRss(candidate);
+      } catch (err) {
+        fetchFailed = true;
+        console.warn('[RSS] ' + candidate.name + ' falhou:', err && err.message ? err.message : err);
+      }
       channels.unshift(candidate);
       saveChannels();
       renderChannelsList();
@@ -1116,8 +1233,13 @@
       }
 
       input.value = '';
-      feedback.textContent = `Canal "${candidate.name}" adicionado com sucesso (${fresh.length} vídeos carregados).`;
-      feedback.className = 'text-xs mt-2 text-emerald-400';
+      if (fetchFailed) {
+        feedback.textContent = `Canal "${candidate.name}" adicionado, mas não consegui buscar os vídeos agora (falha de rede/proxy). Toque em Atualizar para tentar de novo — seus vídeos antigos foram mantidos.`;
+        feedback.className = 'text-xs mt-2 text-amber-400';
+      } else {
+        feedback.textContent = `Canal "${candidate.name}" adicionado com sucesso (${fresh.length} vídeos carregados).`;
+        feedback.className = 'text-xs mt-2 text-emerald-400';
+      }
       feedback.classList.remove('hidden');
     }
 
