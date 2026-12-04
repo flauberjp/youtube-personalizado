@@ -180,6 +180,13 @@
         <button onclick="hideSyncError()" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs shrink-0" title="Fechar aviso">✕</button>
       </div>
 
+      <!-- Snapshot embutido: quando o feed exibido veio do arquivo
+           feed-snapshot.json (sem sincronização ao vivo ainda). -->
+      <div id="snapshotNote" class="hidden bg-zinc-900 border border-zinc-800 rounded-xl p-3 flex items-start gap-2">
+        <span class="text-emerald-400 font-bold shrink-0" aria-hidden="true">&#9679;</span>
+        <p id="snapshotNoteText" class="text-xs text-zinc-300 flex-1"></p>
+      </div>
+
       <!-- Empty State -->
       <div id="feedEmptyState" class="hidden text-center py-14 bg-zinc-900/40 rounded-2xl border border-zinc-800/80 px-4">
         <p class="text-zinc-300 font-medium">Nenhum vídeo encontrado</p>
@@ -392,7 +399,7 @@
     // =========================================================================
     // 2. INITIALIZATION & PWA SERVICE WORKER
     // =========================================================================
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       registerServiceWorker();
       loadStateFromStorage();
       renderChannelsList();
@@ -400,6 +407,12 @@
       renderQueue();
       updateBadges();
       setupMediaSessionHandlers();
+
+      if (videos.length === 0) {
+        // Sem cache: carrega o snapshot embutido para o feed nunca ficar
+        // vazio, e depois tenta o sync ao vivo por cima dele.
+        await loadSnapshotFeed();
+      }
 
       if (videos.length > 0) {
         renderInitialCachedFeed();
@@ -409,7 +422,7 @@
       const twentyFourHours = 24 * 60 * 60 * 1000;
       if (videos.length === 0 || Date.now() - lastSync > twentyFourHours) {
         syncAllFeeds(false);
-      } else {
+      } else if (!showingSnapshot) {
         const dateStr = new Date(lastSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
         document.getElementById('syncStatusText').textContent = `Atualizado hoje às ${dateStr} • ${videos.length} vídeos`;
       }
@@ -502,8 +515,89 @@
     }
 
     // =========================================================================
+    // 2b. SNAPSHOT EMBUTIDO (feed-snapshot.json) — correção 2026-12-04 (2)
+    // O feed NUNCA fica vazio: se não há nada em cache, o app carrega o
+    // snapshot gerado com os RSS diretos (curl, sem CORS no servidor).
+    // O snapshot só é a fonte quando nenhuma sincronização ao vivo teve
+    // sucesso ainda; quando o sync ao vivo funciona, ele some e os vídeos
+    // novos são fundidos normalmente. LAST_SYNC nunca avança por snapshot.
+    // =========================================================================
+    let showingSnapshot = false;
+    let snapshotDateLabel = '';
+
+    function showSnapshotNote(dateLabel) {
+      snapshotDateLabel = dateLabel || '';
+      const note = document.getElementById('snapshotNote');
+      const text = document.getElementById('snapshotNoteText');
+      if (!note || !text) return;
+      text.textContent = `Feed de ${dateLabel} — toque em Atualizar para buscar os vídeos mais recentes.`;
+      note.classList.remove('hidden');
+      const status = document.getElementById('syncStatusText');
+      if (status) status.textContent = `Feed de ${dateLabel} • ${videos.length} vídeos — toque em Atualizar para buscar os mais recentes`;
+    }
+
+    function hideSnapshotNote() {
+      showingSnapshot = false;
+      const note = document.getElementById('snapshotNote');
+      if (note) note.classList.add('hidden');
+    }
+
+    function snapshotDatePtBr(isoDate) {
+      // "2026-12-04" -> "04/12/2026" (sem depender de Date em fuso local)
+      const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : (isoDate || '');
+    }
+
+    async function loadSnapshotFeed() {
+      try {
+        const res = await fetch('./feed-snapshot.json', { cache: 'no-cache' });
+        if (!res.ok) return false;
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : []);
+        const valid = items.filter(v => v && typeof v.videoId === 'string' && v.videoId.length === 11 && v.title && v.published);
+        if (valid.length === 0) return false;
+        const dateLabel = snapshotDatePtBr(data && data.generatedAtDate ? data.generatedAtDate : (valid[0] && valid[0].published ? valid[0].published.slice(0, 10) : ''));
+        videos = valid.map(v => ({
+          videoId: v.videoId,
+          title: v.title,
+          channelName: v.channelName || '',
+          channelId: v.channelId || '',
+          published: v.published,
+          timestamp: Number(v.timestamp) || new Date(v.published).getTime() || 0,
+          thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`
+        }));
+        sortVideosChronologically();
+        videos = videos.slice(0, 600);
+        renderedVideoIds.clear();
+        videos.forEach(v => renderedVideoIds.add(v.videoId));
+        saveVideos(); // o snapshot vira o cache inicial; LAST_SYNC NÃO avança
+        showingSnapshot = true;
+        showSnapshotNote(dateLabel);
+        return true;
+      } catch (err) {
+        console.warn('[snapshot] falhou:', err && err.message ? err.message : err);
+        return false;
+      }
+    }
+
+    // =========================================================================
     // 3. CORS-RESILIENT FETCH & HANDLE RESOLVER
     // =========================================================================
+    // Rotas de sync testadas ao vivo em 2026-12-04 (RSS do TED / Java /
+    // Fireship) — ver README, seção "Correção 2026-12-04 (2)":
+    // - api.rss2json.com/v1/api.json?rss_url=... (PRIMÁRIA): 0,6–2,4 s,
+    //   HTTP 200, CORS liberado (reflete o Origin), JSON com 10 vídeos por
+    //   canal (limite do serviço gratuito), IDs extraídos de guid/link.
+    //   Limite: 120 requisições (x-ratelimit-limit) — 21 canais por sync
+    //   cabem, mas se der 429 o app cai para o allorigins.
+    // - api.allorigins.win/get (fallback): funcionou 1× (3 s) e deu timeout
+    //   12 s nas repetições e nos testes de Java/Fireship — instável.
+    // - api.allorigins.win/raw (fallback): HTTP 500 / timeout 12 s em
+    //   2026-12-04 — fora do ar no momento.
+    // REMOVIDOS: corsproxy.io (403, exige API key), api.codetabs.com (522),
+    // api.cors.lol (429), Piped (kavin.rocks timeout, adminforge 410,
+    // leptons/r4fo/smnz/drgns 502/vazio/timeout) e Invidious (404/403/
+    // "Endpoint disabled"/vazio) — nenhum devolveu vídeos nos testes.
     // Proxies testados ao vivo em 2026-12-04 (feed RSS do TED):
     // - direto: HTTP 200, mas SEM Access-Control-Allow-Origin -> o navegador
     //   bloqueia por CORS. Tentado primeiro mesmo assim (falha rápido); se um
@@ -521,6 +615,35 @@
     // devolveu o RSS de verdade nos testes — por isso a proteção do cache
     // (nunca apagar o feed numa sincronização falhada) é o que realmente
     // protege o usuário quando o proxy cai.
+    // Rota primária de RSS: rss2json devolve JSON (status + items). O
+    // videoId vem de guid ("yt:video:<id>") ou do link (watch?v= / shorts/).
+    // pubDate "2026-12-03 16:00:21" é UTC -> ISO com "T" e "Z".
+    function parseRss2Json(jsonText, fallbackChannelName, channelId) {
+      let data;
+      try { data = JSON.parse(jsonText); } catch { return []; }
+      if (!data || data.status !== 'ok' || !Array.isArray(data.items)) return [];
+      const out = [];
+      for (const it of data.items) {
+        const m = String((it.guid || '') + ' ' + (it.link || '')).match(/(?:watch\?v=|yt:video:|\/shorts\/)([A-Za-z0-9_-]{11})/);
+        const videoId = m ? m[1] : '';
+        if (!videoId) continue;
+        const pubRaw = String(it.pubDate || '').trim();
+        const published = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(pubRaw)
+          ? pubRaw.replace(' ', 'T') + 'Z'
+          : (pubRaw || new Date().toISOString());
+        out.push({
+          videoId,
+          title: String(it.title || 'Sem título').trim(),
+          channelName: String(it.author || data.feed && data.feed.author || fallbackChannelName || '').trim(),
+          channelId,
+          published,
+          timestamp: new Date(published).getTime() || 0,
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`
+        });
+      }
+      return out;
+    }
+
     async function fetchTextWithFallback(targetUrl) {
       const isRss = targetUrl.includes('feeds/videos.xml');
       const attempts = [
@@ -648,6 +771,28 @@
       if (!cid) throw new Error('Não foi possível resolver o canal ' + (channelObj.name || ''));
 
       const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${cid}`;
+      // 1) Rota primária: rss2json (rápido, CORS liberado, 10 vídeos/canal).
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 9000);
+        let r2jText = '';
+        try {
+          const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`, { signal: controller.signal });
+          if (res.ok) r2jText = await res.text();
+        } finally { clearTimeout(timer); }
+        const parsed2j = parseRss2Json(r2jText, channelObj.name, cid);
+        if (parsed2j.length > 0) {
+          if (parsed2j[0].channelName && channelObj.name.startsWith('@')) {
+            channelObj.name = parsed2j[0].channelName;
+            saveChannels();
+          }
+          return parsed2j;
+        }
+        console.warn('[rss2json] ' + channelObj.name + ': sem vídeos, tentando allorigins');
+      } catch (err) {
+        console.warn('[rss2json] ' + channelObj.name + ' falhou:', err && err.message ? err.message : err);
+      }
+      // 2) Fallback: RSS direto via allorigins (15 vídeos/canal quando funciona).
       try {
         const xml = await fetchTextWithFallback(rssUrl);
         const parsed = parseRssXml(xml, channelObj.name, cid);
@@ -770,8 +915,13 @@
         ? new Date(lastSyncBefore).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
         : null;
 
+      if (succeeded > 0) {
+        // O sync ao vivo funcionou: o feed já não é (só) o snapshot.
+        hideSnapshotNote();
+      }
+
       if (videos.length === 0) {
-        // Falha total e sem cache: não há nada para mostrar.
+        // Falha total e sem cache nem snapshot: não há nada para mostrar.
         showSyncError('Não foi possível atualizar os vídeos agora — a conexão com o YouTube falhou. Verifique a internet e toque em Atualizar novamente.');
         statusText.textContent = 'Não foi possível atualizar agora • nenhum vídeo disponível';
         document.getElementById('feedEmptyState').classList.remove('hidden');
@@ -779,7 +929,9 @@
         // Falha parcial: o feed antigo (mais os vídeos novos que chegaram)
         // continua na tela; o erro diz quais canais falharam.
         const shown = failedNames.slice(0, 3).join(', ') + (failedNames.length > 3 ? '…' : '');
-        const when = succeeded > 0 ? timeStr : (lastOkStr || timeStr);
+        // Se o feed exibido é o snapshot, a data dele é a referência —
+        // não a hora atual (o sync falhou e nada de novo chegou).
+        const when = showingSnapshot && snapshotDateLabel ? snapshotDateLabel : (succeeded > 0 ? timeStr : (lastOkStr || timeStr));
         showSyncError(`Não foi possível atualizar ${failed} de ${total} canais (${shown}). Mostrando os vídeos de ${when} — toque em Atualizar para tentar de novo.`);
         statusText.textContent = `Atualizado parcialmente às ${timeStr} • ${videos.length} vídeos • ${failed} canais falharam`;
         showToast(`Atualização parcial: ${failed} canais falharam. Feed antigo mantido.`);

@@ -32,6 +32,40 @@ sem mostrar erro nenhum na tela. Corrigido:
 - Service worker com cache `yt-personalizado-v2`, para os telefones
   baixarem o código corrigido em vez de servir a versão antiga em cache.
 
+## Correção 2026-12-04 (2) — rss2json como rota primária + snapshot embutido
+
+Depois da correção anterior, o telefone do usuário continuou mostrando
+"não foi possível trazer nada do YouTube". Teste ao vivo na hora
+(2026-12-04, RSS do TED): `api.allorigins.win/raw` deu HTTP 500 e
+`api.allorigins.win/get` deu timeout (15 s, 0 bytes) — o allorigins estava
+fora do ar — enquanto o RSS direto devolvia HTTP 200 com 35.035 bytes.
+Ou seja: depender só do allorigins deixa o app sem vídeos sempre que ele
+cai. Corrigido:
+
+- **Nova rota primária: `api.rss2json.com`.** Testado ao vivo com TED,
+  Java e Fireship: 0,6–2,4 s, HTTP 200, CORS liberado (o header reflete o
+  `Origin` do site) e JSON com os vídeos. Limites honestos: o serviço
+  gratuito devolve no máximo **10 vídeos por canal** (o RSS direto traz
+  15) e tem limite de **120 requisições** (`x-ratelimit-limit`) — 21 canais
+  por sincronização cabem, mas se der 429 o app cai para o allorigins.
+  Se o rss2json falhar num canal, o app tenta o allorigins (`/get` e
+  depois `/raw`) antes de desistir daquele canal.
+- **Snapshot embutido (`feed-snapshot.json`).** O feed NUNCA mais fica
+  vazio: o arquivo traz os vídeos dos 21 canais gerados com os RSS
+  diretos (curl, sem CORS no servidor). Na primeira abertura sem cache,
+  o app carrega o snapshot e mostra "Feed de 04/12/2026 — toque em
+  Atualizar para buscar os vídeos mais recentes", e depois tenta o sync
+  ao vivo por cima dele. Quando o sync ao vivo funciona, os vídeos novos
+  são fundidos e a nota do snapshot some. O snapshot nunca faz o
+  `LAST_SYNC` avançar — ele não é uma sincronização.
+- **Snapshot atual:** gerado em 2026-12-04, **315 vídeos** (15 de cada um
+  dos 21 canais), o mais recente de 2026-12-04T13:00:32Z (Porta dos
+  Fundos). Para regenerar: `python3 generate-snapshot.py` na pasta do
+  app (precisa de `curl` e Python 3; o script está em
+  `generate-snapshot.py` e só reescreve `feed-snapshot.json`).
+- Service worker com cache `yt-personalizado-v3`, para os telefones
+  baixarem o código novo (o snapshot entra no cache do app).
+
 ## O que o app faz
 
 - **Feed só dos inscritos, sem algoritmo:** os vídeos vêm dos feeds RSS
@@ -105,6 +139,9 @@ ficar genérica em alguns sistemas.
 
 - Na primeira abertura, o app busca os RSS dos 21 canais (4 por vez) e
   mostra uma barra de progresso "X/21 canais · N vídeos carregados".
+  Se não há nada em cache, ele primeiro carrega o snapshot embutido
+  (`feed-snapshot.json`, 315 vídeos de 2026-12-04) para o feed nunca
+  ficar vazio, e depois tenta o sync ao vivo por cima dele.
 - Depois, só sincroniza de novo quando passam **24 horas** desde a última
   sincronização — ou quando você toca em **Atualizar**. Com o app aberto,
   ele checa a cada 30 minutos se já passaram 24 h.
@@ -118,34 +155,34 @@ ficar genérica em alguns sistemas.
 
 ## Limitações que você precisa saber
 
-- **CORS / proxies — testados ao vivo em 2026-12-04** com o RSS do TED
-  (`youtube.com/feeds/videos.xml?channel_id=UCAuUUnT6oDeKwE6v1NGQxug`).
-  A leitura direta devolve HTTP 200, mas **sem** `Access-Control-Allow-Origin`,
-  então o navegador bloqueia por CORS. O app tenta, nesta ordem: direto,
-  `api.allorigins.win/raw?url=`, `api.allorigins.win/get?url=` (resposta
-  JSON, o XML vem dentro de `contents`), com 9 s por tentativa. Resultados:
+- **CORS / rotas de sync — testadas ao vivo em 2026-12-04 (2)** com o
+  RSS do TED (`youtube.com/feeds/videos.xml?channel_id=UCAuUUnT6oDeKwE6v1NGQxug`),
+  do Java e do Fireship. A leitura direta devolve HTTP 200, mas **sem**
+  `Access-Control-Allow-Origin`, então o navegador bloqueia por CORS.
+  O app tenta, por canal e nesta ordem: `api.rss2json.com/v1/api.json`
+  (primária), `api.allorigins.win/get?url=` e `api.allorigins.win/raw?url=`
+  (fallbacks), com 9 s por tentativa. Resultados:
 
-  | Proxy | Resultado do teste | Usado? |
+  | Rota | Resultado do teste | Usado? |
   |---|---|---|
-  | direto (sem proxy) | HTTP 200, 35 KB, sem header CORS | tentado 1º, falha rápido no navegador |
-  | `api.allorigins.win/raw` | funcionou na checagem do navegador; timeout (15 s) 2× nesta VM | sim (instável) |
-  | `api.allorigins.win/get` | HTTP 200 uma vez (36 KB em 3,3 s), timeout na repetição | sim (instável) |
+  | `api.rss2json.com` | TED 0,6 s / Java 2,4 s / Fireship 0,6 s, HTTP 200, CORS liberado, 10 vídeos por canal, IDs 10/10 | **sim — primária** |
+  | `api.allorigins.win/get` | funcionou 1× (3 s); timeout 12 s nas repetições, em Java e Fireship | sim (fallback, instável) |
+  | `api.allorigins.win/raw` | HTTP 500 e timeout 12 s em 2026-12-04 | sim (fallback, fora do ar) |
+  | direto (sem proxy) | HTTP 200, 35 KB, sem header CORS | tentado, falha no navegador |
+  | Piped (`pipedapi.kavin.rocks`, `adminforge.de`, `leptons.xyz`, `r4fo.com`, `smnz.de`, `drgns.space`) | timeout / 410 Gone / 502 / vazio | não usado |
+  | Invidious (`invidious.io`, `yewtu.be`, `inv.nadeko.net`, `iv.datura.network`, `vid.puffyan.us`, `invidious.nerdvpn.de`, `invidious.fdn.fr`) | 404 / 403 / "Endpoint disabled" / 502 / vazio | não usado |
   | `corsproxy.io` | 403 — exige API key ("keyless_legacy_url") | **removido** |
   | `api.codetabs.com` | timeout (15 s), 522 na checagem do navegador | **removido** |
   | `api.cors.lol` | 429 Rate limit exceeded | não usado |
-  | `corsproxy.com` | 401 Forbidden | não usado |
-  | `cors.eu.org` | 403 | não usado |
-  | `proxy.cors.sh` | bloqueado sem API key | não usado |
-  | `proxy.corsfix.com` | 400, exige Origin de navegador | não usado |
-  | `corsproxy.org` | 200, mas devolve a própria página inicial, não o RSS | não usado |
 
-  Conclusão honesta: **só o allorigins devolveu o RSS de verdade, e ele é
-  instável** (funciona, depois dá timeout). Por isso a sincronização pode
-  falhar mesmo com tudo certo no app — mas, desde a correção de 2026-12-04,
-  a falha só mostra um aviso e mantém o feed antigo, em vez de apagar
-  tudo. Isso é menos confiável que a versão do Muse, que busca no
-  servidor. O service worker nunca intercepta YouTube, Google Video ou
-  os proxies.
+  Conclusão honesta: **o rss2json é hoje a única rota rápida e
+  confiável**, mas ele devolve só 10 vídeos por canal e tem limite de
+  120 requisições. Se ele e o allorigins caírem ao mesmo tempo, o sync
+  falha — mas, desde as correções de 2026-12-04, a falha só mostra um
+  aviso e mantém o feed (agora com o snapshot embutido como piso: o feed
+  nunca fica vazio na primeira abertura). Isso continua menos confiável
+  que a versão do Muse, que busca no servidor. O service worker nunca
+  intercepta YouTube, Google Video ou os proxies.
 - **Só neste navegador:** canais, vídeos, fila e última sincronização
   ficam só no `localStorage` deste navegador (`ytp_channels_v2`,
   `ytp_videos_v2`, `ytp_queue_v2`, `ytp_last_sync_v2`). Não há conta nem
@@ -168,6 +205,11 @@ ficar genérica em alguns sistemas.
 
 - `index.html` — o app inteiro (HTML + CSS + JavaScript, Tailwind via CDN,
   API de iframe do YouTube).
+- `feed-snapshot.json` — snapshot do feed (315 vídeos, 21 canais,
+  gerado em 2026-12-04 com os RSS diretos); o app carrega ele quando não
+  há cache, para o feed nunca ficar vazio.
+- `generate-snapshot.py` — regenera `feed-snapshot.json` (`python3
+  generate-snapshot.py`).
 - `manifest.webmanifest` — manifesto PWA (nome, cores, ícones SVG).
 - `sw.js` — service worker: network-first para HTML/manifesto (para a
   atualização do GitHub Pages aparecer na hora) e cache do shell do app;
